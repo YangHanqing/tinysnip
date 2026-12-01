@@ -1,0 +1,62 @@
+name: TinySnip
+options:
+  bundleIdPrefix: cn.hqyang
+  deploymentTarget:
+    macOS: "14.0"
+  developmentLanguage: zh-Hans
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.2"
+    CURRENT_PROJECT_VERSION: "202611280000"
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ARCHS: "$(ARCHS_STANDARD)"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ENABLE_HARDENED_RUNTIME: YES
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+  configs:
+    Debug:
+      ONLY_ACTIVE_ARCH: YES
+    Release:
+      CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+targets:
+  TinySnip:
+    type: application
+    platform: macOS
+    sources:
+      - path: TinySnip
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cn.hqyang.TinySnip
+        PRODUCT_NAME: TinySnip
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: TinySnip/Info.plist
+        CODE_SIGN_ENTITLEMENTS: TinySnip/TinySnip.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_EMIT_LOC_STRINGS: YES
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: cn.hqyang.TinySnip.debug
+  TinySnipTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: TinySnipTests
+    dependencies:
+      - target: TinySnip
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cn.hqyang.TinySnip.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_IDENTITY: "-"
+schemes:
+  TinySnip:
+    build:
+      targets:
+        TinySnip: all
+        TinySnipTests: [test]
+    test:
+      targets:
+        - TinySnipTests

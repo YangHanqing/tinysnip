@@ -1,0 +1,64 @@
+import Foundation
+import Carbon.HIToolbox
+import Observation
+
+enum AppAppearance: String, CaseIterable, Identifiable, Sendable {
+    case system, light, dark
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .system: return String(localized: "跟随系统")
+        case .light: return String(localized: "浅色")
+        case .dark: return String(localized: "深色")
+        }
+    }
+}
+
+/// A global shortcut as Carbon wants it, plus the key's label for display.
+struct Shortcut: Codable, Equatable, Sendable {
+    var keyCode: UInt32
+    var modifiers: UInt32
+    var keyLabel: String
+
+    static let standard = Shortcut(keyCode: UInt32(kVK_ANSI_A), modifiers: UInt32(cmdKey | controlKey), keyLabel: "A")
+
+    var display: String {
+        var s = ""
+        if modifiers & UInt32(controlKey) != 0 { s += "⌃" }
+        if modifiers & UInt32(optionKey) != 0 { s += "⌥" }
+        if modifiers & UInt32(shiftKey) != 0 { s += "⇧" }
+        if modifiers & UInt32(cmdKey) != 0 { s += "⌘" }
+        return s + keyLabel
+    }
+}
+
+@MainActor
+@Observable
+final class AppSettings {
+    static let shared = AppSettings(defaults: .standard)
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    var showMenuBarIcon: Bool { didSet { defaults.set(showMenuBarIcon, forKey: Keys.showMenuBarIcon) } }
+    var appearance: AppAppearance { didSet { defaults.set(appearance.rawValue, forKey: Keys.appearance) } }
+    /// Ask GitHub for a newer release once every 30 days (`UpdateChecker`).
+    var checkForUpdates: Bool { didSet { defaults.set(checkForUpdates, forKey: Keys.checkForUpdates) } }
+    var shortcut: Shortcut {
+        didSet { defaults.set(try? JSONEncoder().encode(shortcut), forKey: Keys.shortcut) }
+    }
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        showMenuBarIcon = defaults.object(forKey: Keys.showMenuBarIcon) as? Bool ?? true
+        appearance = defaults.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
+        checkForUpdates = defaults.object(forKey: Keys.checkForUpdates) as? Bool ?? true
+        shortcut = defaults.data(forKey: Keys.shortcut).flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .standard
+    }
+
+    private enum Keys {
+        static let showMenuBarIcon = "showMenuBarIcon"
+        static let appearance = "appearance"
+        static let shortcut = "shortcut"
+        static let checkForUpdates = "checkForUpdates"
+    }
+}

@@ -1,0 +1,354 @@
+import SwiftUI
+
+struct OverlayToolbarView: View {
+    @Bindable var session: CaptureSessionState
+    let placedAbove: Bool
+    let onCopyText: () -> Void
+    let onSavePNG: () -> Void
+    let onCancel: () -> Void
+    let onCopyImage: () -> Void
+    let onCancelOCR: () -> Void
+    let onContentMutated: () -> Void
+    let onRetryAction: (StatusRetryAction) -> Void
+    let onLayoutChange: () -> Void
+
+    private let accent = Color(nsColor: NSColor(srgbRed: 0.06, green: 0.72, blue: 0.48, alpha: 1))
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            if placedAbove {
+                statusBannerView
+                optionBarView
+                mainBarView
+            } else {
+                mainBarView
+                optionBarView
+                statusBannerView
+            }
+        }
+        .onChange(of: session.activeTool) { onLayoutChange() }
+        .onChange(of: session.statusMessage) { onLayoutChange() }
+    }
+
+    private var mainBarView: some View {
+        HStack(spacing: 4) {
+            toolButton(
+                systemImage: "cursorarrow",
+                help: "选择与移动标注",
+                isActive: session.activeTool == nil
+            ) {
+                session.activeTool = nil
+            }
+            toolButton(
+                systemImage: "arrow.up.right",
+                help: "箭头",
+                isActive: session.activeTool == .arrow
+            ) {
+                session.selectTool(.arrow)
+            }
+            toolButton(
+                systemImage: session.selectedShapeKind.systemImage,
+                help: "形状（矩形 / 椭圆，按住 Shift 绘制正形）",
+                isActive: session.activeTool == .shape
+            ) {
+                session.selectTool(.shape)
+            }
+            toolButton(
+                systemImage: "scribble.variable",
+                help: "画笔",
+                isActive: session.activeTool == .brush
+            ) {
+                session.selectTool(.brush)
+            }
+            Button {
+                session.selectTool(.text)
+            } label: {
+                Text("T")
+                    .font(.system(size: 14.5, weight: .semibold, design: .serif))
+                    .foregroundStyle(session.activeTool == .text ? accent : .primary)
+                    .frame(width: 28, height: 26)
+                    .background(session.activeTool == .text ? accent.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                    .contentShape(RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .help("文字")
+            .accessibilityLabel("文字")
+            toolButton(
+                systemImage: session.selectedRedactStyle.systemImage,
+                help: "打码（毛玻璃 / 马赛克）",
+                isActive: session.activeTool == .redact
+            ) {
+                session.selectTool(.redact)
+            }
+
+            barDivider
+
+            actionIconButton(systemImage: "trash", help: "删除选中标注 (⌫)") {
+                session.deleteSelectedAnnotation()
+                onContentMutated()
+            }
+            .disabled(!session.hasSelectedAnnotation)
+            .opacity(session.hasSelectedAnnotation ? 1 : 0.4)
+
+            actionIconButton(systemImage: "arrow.uturn.backward", help: "撤销标注 (⌘Z)") {
+                if session.undo() {
+                    onContentMutated()
+                }
+            }
+            .disabled(!session.canUndo)
+            .opacity(session.canUndo ? 1 : 0.4)
+
+            barDivider
+
+            actionIconButton(
+                systemImage: "doc.text.viewfinder",
+                help: "识别选区文字并复制纯文本",
+                isLoading: session.isRunningOCR,
+                action: onCopyText
+            )
+
+            actionIconButton(systemImage: "square.and.arrow.down", help: "导出带标注的 PNG 文件", action: onSavePNG)
+
+            barDivider
+
+            actionIconButton(systemImage: "xmark", help: "取消 (Esc)") {
+                onCancel()
+            }
+
+            Button(action: onCopyImage) {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 26)
+                .background(accent, in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .help("复制图片 (Enter)")
+            .accessibilityLabel("复制图片 (Enter)")
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.primary.opacity(0.14), lineWidth: 0.6))
+        .shadow(color: .black.opacity(0.22), radius: 10, x: 0, y: 4)
+    }
+
+    @ViewBuilder
+    private var optionBarView: some View {
+        if let tool = session.activeTool {
+            HStack(spacing: 8) {
+                switch tool {
+                case .shape:
+                    ForEach(ShapeKind.allCases) { kind in
+                        modePill(title: kind.title, systemImage: kind.systemImage, selected: session.selectedShapeKind == kind) {
+                            session.selectedShapeKind = kind
+                        }
+                    }
+                    barDivider
+                    lineWidthPicker
+                    barDivider
+                    colorPicker
+                case .arrow, .brush:
+                    lineWidthPicker
+                    barDivider
+                    colorPicker
+                case .text:
+                    fontSizePicker
+                    barDivider
+                    colorPicker
+                case .redact:
+                    ForEach(RedactStyle.allCases) { style in
+                        modePill(title: style.title, systemImage: style.systemImage, selected: session.selectedRedactStyle == style) {
+                            session.selectedRedactStyle = style
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.12), lineWidth: 0.6))
+            .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
+        }
+    }
+
+    @ViewBuilder
+    private var statusBannerView: some View {
+        if let banner = session.statusMessage {
+            HStack(spacing: 8) {
+                if banner.isProgress {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: banner.isError ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                        .foregroundStyle(banner.isError ? Color.orange : accent)
+                        .font(.system(size: 12.5))
+                }
+                Text(banner.message)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
+                if banner.canCancelOCR {
+                    Button("取消") {
+                        onCancelOCR()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                } else if let retry = banner.retryAction {
+                    Button("重试") {
+                        onRetryAction(retry)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.14), lineWidth: 0.6))
+            .shadow(color: .black.opacity(0.16), radius: 6, x: 0, y: 2)
+        }
+    }
+
+    private var lineWidthPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(CaptureSessionState.lineWidthPresets, id: \.self) { width in
+                let isSelected = abs(session.selectedLineWidth - width) < 0.2
+                Button {
+                    session.selectedLineWidth = width
+                } label: {
+                    Circle()
+                        .fill(isSelected ? accent : Color.primary.opacity(0.7))
+                        .frame(width: width + 4, height: width + 4)
+                        .frame(width: 22, height: 22)
+                        .background(isSelected ? accent.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var fontSizePicker: some View {
+        HStack(spacing: 4) {
+            ForEach(CaptureSessionState.fontSizePresets, id: \.self) { size in
+                let label: LocalizedStringKey = size < 17 ? "小" : (size < 21 ? "中" : "大")
+                let isSelected = abs(session.selectedFontSize - size) < 0.5
+                Button {
+                    session.selectedFontSize = size
+                    if let editingID = session.editingTextAnnotationID,
+                       let idx = session.annotations.firstIndex(where: { $0.id == editingID }),
+                       case let .text(origin, text, color, _) = session.annotations[idx].kind {
+                        session.annotations[idx].kind = .text(origin: origin, text: text, color: color, fontSize: size)
+                        onContentMutated()
+                    }
+                } label: {
+                    Text(label)
+                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? accent : .primary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(isSelected ? accent.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var colorPicker: some View {
+        HStack(spacing: 5) {
+            ForEach(AnnotationColor.allCases) { color in
+                let isSelected = session.selectedColor == color
+                Button {
+                    session.selectedColor = color
+                    if let editingID = session.editingTextAnnotationID,
+                       let idx = session.annotations.firstIndex(where: { $0.id == editingID }),
+                       case let .text(origin, text, _, fontSize) = session.annotations[idx].kind {
+                        session.annotations[idx].kind = .text(origin: origin, text: text, color: color, fontSize: fontSize)
+                        onContentMutated()
+                    }
+                } label: {
+                    Circle()
+                        .fill(color.swiftUIColor)
+                        .frame(width: 14, height: 14)
+                        .overlay(
+                            Circle()
+                                .stroke(color == .white ? Color.black.opacity(0.35) : Color.white.opacity(0.7), lineWidth: 1)
+                        )
+                        .overlay(
+                            Circle()
+                                .stroke(accent, lineWidth: isSelected ? 2 : 0)
+                                .padding(-2.5)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help(color.title)
+            }
+        }
+    }
+
+    private func toolButton(systemImage: String, help: LocalizedStringKey, isActive: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(isActive ? accent : .primary)
+                .frame(width: 28, height: 26)
+                .background(isActive ? accent.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(Text(help))
+    }
+
+    private func actionIconButton(
+        systemImage: String,
+        help: LocalizedStringKey,
+        isLoading: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.primary)
+                .opacity(isLoading ? 0 : 1)
+                .frame(width: 28, height: 26)
+                .contentShape(RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoading)
+        .overlay {
+            if isLoading {
+                ProgressView()
+                    .controlSize(.small)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .help(help)
+        .accessibilityLabel(Text(help))
+    }
+
+    private func modePill(title: String, systemImage: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 12, weight: .medium))
+                Text(title)
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+            }
+            .foregroundStyle(selected ? accent : .primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(selected ? accent.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var barDivider: some View {
+        Divider()
+            .frame(height: 16)
+            .padding(.horizontal, 2)
+    }
+}
