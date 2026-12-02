@@ -4,93 +4,169 @@ import Combine
 import ServiceManagement
 import SwiftUI
 
+enum SettingsPage: String, CaseIterable {
+    case general, capture, translation, updates
+
+    var title: String {
+        switch self {
+        case .general: String(localized: "通用")
+        case .capture: String(localized: "截图")
+        case .translation: String(localized: "翻译")
+        case .updates: String(localized: "更新")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .capture: "viewfinder"
+        case .translation: "character.bubble"
+        case .updates: "arrow.triangle.2.circlepath"
+        }
+    }
+
+    var contentHeight: CGFloat {
+        switch self {
+        case .general, .capture: 300
+        case .translation: 480
+        case .updates: 220
+        }
+    }
+
+    var toolbarIdentifier: NSToolbarItem.Identifier { .init(rawValue) }
+}
+
+@MainActor
+@Observable
+final class SettingsNavigation {
+    var page: SettingsPage
+
+    init(page: SettingsPage) {
+        self.page = page
+    }
+}
+
+final class SettingsWindow: NSWindow, NSToolbarDelegate {
+    static let contentWidth: CGFloat = 560
+    private let navigation: SettingsNavigation
+
+    init(page: SettingsPage) {
+        navigation = SettingsNavigation(page: page)
+        super.init(
+            contentRect: NSRect(x: 0, y: 0, width: Self.contentWidth, height: page.contentHeight),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        title = String(localized: "TinySnip 设置")
+        isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: SettingsView(navigation: navigation))
+        host.sizingOptions = []
+        contentView = host
+        let settingsToolbar = NSToolbar(identifier: "TinySnip.Settings")
+        settingsToolbar.delegate = self
+        settingsToolbar.allowsUserCustomization = false
+        settingsToolbar.displayMode = .iconAndLabel
+        toolbar = settingsToolbar
+        toolbarStyle = .preference
+        select(page)
+        center()
+    }
+
+    func select(_ page: SettingsPage) {
+        toolbar?.selectedItemIdentifier = page.toolbarIdentifier
+        guard navigation.page != page else { return }
+        navigation.page = page
+
+        var resizedFrame = frame
+        let heightChange = page.contentHeight - contentRect(forFrameRect: frame).height
+        resizedFrame.size.height += heightChange
+        resizedFrame.origin.y -= heightChange
+        if let screen {
+            resizedFrame = constrainFrameRect(resizedFrame, to: screen)
+        }
+        setFrame(resizedFrame, display: true, animate: isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        SettingsPage.allCases.map(\.toolbarIdentifier)
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarAllowedItemIdentifiers(toolbar)
+    }
+
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarAllowedItemIdentifiers(toolbar)
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        guard let page = SettingsPage(rawValue: identifier.rawValue) else { return nil }
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = page.title
+        item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: page.title)
+        item.target = self
+        item.action = #selector(selectToolbarItem(_:))
+        return item
+    }
+
+    @objc private func selectToolbarItem(_ sender: NSToolbarItem) {
+        guard let page = SettingsPage(rawValue: sender.itemIdentifier.rawValue) else { return }
+        select(page)
+    }
+}
+
 struct SettingsView: View {
+    let navigation: SettingsNavigation
     @Bindable private var settings: AppSettings
     @State private var loginStatus = LoginItem.status
     @State private var hasScreenPermission = ScreenCapturePermission.hasAccess
     @State private var explainingPermission = false
+    @State private var apiKeyDraft = ""
+    @State private var loadedAPIKey = ""
+    @State private var loadedAccount: String?
+    @State private var isLoadingAPIKey = false
+    @State private var apiKeyMessage: String?
+    @State private var keySaveTask: Task<Void, Never>?
+    @State private var showAPIKey = false
+    @State private var isTestingConnection = false
+    @State private var connectionTestMessage: String?
+    @State private var connectionTestSucceeded = false
+    @FocusState private var focusedField: SettingsField?
     private let refresh = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
-    init(settings: AppSettings = .shared) {
+    private enum SettingsField: Hashable {
+        case endpoint, model, apiKey
+    }
+
+    init(navigation: SettingsNavigation, settings: AppSettings = .shared) {
+        self.navigation = navigation
         self.settings = settings
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("通用") {
-                    Picker("外观", selection: $settings.appearance) {
-                        ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
-                    }
-                    Toggle("显示菜单栏图标", isOn: $settings.showMenuBarIcon)
-                    if !settings.showMenuBarIcon {
-                        note("从应用启动器、Spotlight 或“应用程序”打开 TinySnip 即可进入设置，重新显示图标。截图快捷键仍然可用。")
-                    }
-                    Toggle("登录时启动", isOn: Binding(
-                        get: { loginStatus == .enabled || loginStatus == .requiresApproval },
-                        set: { LoginItem.set($0); loginStatus = LoginItem.status }
-                    ))
-                    if loginStatus == .requiresApproval {
-                        note("需要在“系统设置 ▸ 通用 ▸ 登录项”中允许 TinySnip。")
-                    }
-                }
-
-                Section("截图与权限") {
-                    HStack {
-                        Text("截取区域或窗口")
-                        Spacer()
-                        ShortcutRecorder(shortcut: $settings.shortcut)
-                    }
-                    HStack {
-                        Text("屏幕录制权限")
-                        Button { explainingPermission.toggle() } label: {
-                            Image(systemName: "info.circle").foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("为什么需要屏幕录制权限")
-                        .popover(isPresented: $explainingPermission) {
-                            Text("TinySnip 需要“屏幕录制”权限来截取所选窗口或屏幕区域。所有截图、标注、打码和文字识别均在本机完成。\n\n可在“系统设置 ▸ 隐私与安全性 ▸ 屏幕录制”中管理此授权。")
-                                .font(.system(size: 13))
-                                .padding(16)
-                                .frame(width: 320)
-                        }
-                        Spacer()
-                        if hasScreenPermission {
-                            Label("已授权", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                        } else {
-                            Button("前往授权") {
-                                _ = ScreenCapturePermission.requestAccess()
-                                ScreenCapturePermission.openSystemSettings()
-                            }
-                        }
-                    }
-                    note("首次截图时系统会询问屏幕录制权限。若系统提示需要重新打开应用，请重启 TinySnip。")
-                }
-
-                Section("更新") {
-                    HStack {
-                        Toggle("自动检查更新", isOn: $settings.checkForUpdates)
-                        Spacer()
-                        Button("立即检查") { UpdateChecker.shared.checkNow() }
-                    }
-                    if let release = UpdateChecker.shared.available {
-                        LabeledContent("TinySnip \(release.versionString) 已发布") {
-                            Button("下载") { UpdateChecker.shared.openAvailable() }
-                        }
-                    }
-                    note("每 30 天向 GitHub 查询一次最新版本，只打开发布页面，不会自动下载或安装。")
+                switch navigation.page {
+                case .general: generalSection
+                case .capture: captureSection
+                case .translation: translationSection
+                case .updates: updatesSection
                 }
             }
+            .id(navigation.page)
             .formStyle(.grouped)
 
             Divider()
 
             HStack {
-                Text("截图与文字识别仅在本机处理")
+                Text("版本 \(version)")
                 Spacer()
                 HStack(spacing: 8) {
-                    Text("版本 \(version)")
-                    Text("·")
                     Link("GitHub", destination: URL(string: "https://github.com/YangHanqing/tinysnip")!)
                     Text("·")
                     Link("反馈问题", destination: URL(string: "https://github.com/YangHanqing/tinysnip/issues/new")!)
@@ -101,16 +177,251 @@ struct SettingsView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
         }
-        .frame(width: 560, height: 530)
+        .frame(width: SettingsWindow.contentWidth)
         .background(Color(nsColor: .windowBackgroundColor))
         .preferredColorScheme(settings.appearance.colorScheme)
         .onChange(of: settings.appearance) { NSApp.appearance = settings.appearance.nsAppearance }
+        .onChange(of: navigation.page) { _, _ in
+            saveAPIKey()
+            showAPIKey = false
+            focusedField = nil
+        }
+        .onChange(of: settings.aiTranslationEndpoint) { connectionTestMessage = nil }
+        .onChange(of: settings.aiTranslationModel) { connectionTestMessage = nil }
+        .onChange(of: apiKeyDraft) { connectionTestMessage = nil }
+        .onChange(of: focusedField) { oldValue, _ in
+            if oldValue == .apiKey {
+                saveAPIKey()
+            }
+        }
         .onReceive(refresh) { _ in
             hasScreenPermission = ScreenCapturePermission.hasAccess
             loginStatus = LoginItem.status
         }
-        .onAppear {
-            UpdateChecker.shared.checkIfDue()
+        .onAppear { UpdateChecker.shared.checkIfDue() }
+        .onDisappear { saveAPIKey() }
+        .task(id: keyAccount) { await loadAPIKey(for: keyAccount) }
+    }
+
+    private var generalSection: some View {
+        Section {
+            Picker("外观", selection: $settings.appearance) {
+                ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+            }
+            Toggle("显示菜单栏图标", isOn: $settings.showMenuBarIcon)
+            if !settings.showMenuBarIcon {
+                note("从应用启动器、Spotlight 或“应用程序”打开 TinySnip 即可进入设置，重新显示图标。截图快捷键仍然可用。")
+            }
+            Toggle("登录时启动", isOn: Binding(
+                get: { loginStatus == .enabled || loginStatus == .requiresApproval },
+                set: { LoginItem.set($0); loginStatus = LoginItem.status }
+            ))
+            if loginStatus == .requiresApproval {
+                note("需要在“系统设置 ▸ 通用 ▸ 登录项”中允许 TinySnip。")
+            }
+        }
+    }
+
+    private var captureSection: some View {
+        Section("截图与权限") {
+            HStack {
+                Text("截取区域或窗口")
+                Spacer()
+                ShortcutRecorder(shortcut: $settings.shortcut)
+            }
+            HStack {
+                Text("屏幕录制权限")
+                Button { explainingPermission.toggle() } label: {
+                    Image(systemName: "info.circle").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("为什么需要屏幕录制权限")
+                .popover(isPresented: $explainingPermission) {
+                    Text("TinySnip 需要“屏幕录制”权限来截取所选窗口或屏幕区域。所有截图、标注、打码和文字识别均在本机完成。\n\n可在“系统设置 ▸ 隐私与安全性 ▸ 屏幕录制”中管理此授权。")
+                        .font(.system(size: 13))
+                        .padding(16)
+                        .frame(width: 320)
+                }
+                Spacer()
+                if hasScreenPermission {
+                    Label("已授权", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Button("前往授权") {
+                        _ = ScreenCapturePermission.requestAccess()
+                        ScreenCapturePermission.openSystemSettings()
+                    }
+                }
+            }
+            note("首次截图时系统会询问屏幕录制权限。若系统提示需要重新打开应用，请重启 TinySnip。")
+        }
+    }
+
+    private var translationSection: some View {
+        Group {
+            Section("系统翻译") {
+                if #available(macOS 15.0, *) {
+                    note("在本机处理文字。首次使用某种语言时，macOS 可能需要下载语言包。")
+                } else {
+                    note("系统翻译需要 macOS 15 或更高版本。你也可以配置 AI 翻译。")
+                }
+            }
+
+            Section("AI 翻译") {
+                TextField("接口地址", text: $settings.aiTranslationEndpoint, prompt: Text(verbatim: "https://api.openai.com/v1"))
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
+                    .focused($focusedField, equals: .endpoint)
+                    .onSubmit { focusedField = .model }
+                TextField("模型", text: $settings.aiTranslationModel, prompt: Text(verbatim: "gpt-4o-mini"))
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
+                    .focused($focusedField, equals: .model)
+                LabeledContent("API Key") {
+                    HStack(spacing: 8) {
+                        Group {
+                            if showAPIKey {
+                                TextField("API Key", text: $apiKeyDraft)
+                            } else {
+                                SecureField("API Key", text: $apiKeyDraft)
+                            }
+                        }
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .focused($focusedField, equals: .apiKey)
+                        .onSubmit { saveAPIKey() }
+
+                        Button {
+                            showAPIKey.toggle()
+                        } label: {
+                            Label(
+                                showAPIKey ? "隐藏 API Key" : "显示 API Key",
+                                systemImage: showAPIKey ? "eye.slash" : "eye"
+                            )
+                            .labelStyle(.iconOnly)
+                        }
+                        .help(showAPIKey ? "隐藏 API Key" : "显示 API Key")
+                    }
+                    .disabled(loadedAccount == nil || loadedAccount != keyAccount || isLoadingAPIKey)
+                }
+                if let apiKeyMessage {
+                    Text(apiKeyMessage).font(.caption).foregroundStyle(.secondary)
+                }
+                note("支持 OpenAI 兼容接口。API Key 保存在钥匙串，本地 Ollama 可留空。")
+                note("使用 AI 翻译时，原文会发送到配置的接口。测试连接只发送示例文字。")
+
+                HStack(spacing: 10) {
+                    Button("测试连接", action: runConnectionTest)
+                        .disabled(isTestingConnection || !settings.hasAIEndpointAndModel
+                                  || loadedAccount != keyAccount || isLoadingAPIKey
+                                  || (!settings.isLocalhostAIEndpoint && apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+
+                    if isTestingConnection {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("正在测试…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if let message = connectionTestMessage {
+                        Label(message, systemImage: connectionTestSucceeded ? "checkmark.circle" : "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(connectionTestSucceeded ? .green : .secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private var updatesSection: some View {
+        Section {
+            HStack {
+                Toggle("自动检查更新", isOn: $settings.checkForUpdates)
+                Spacer()
+                Button("立即检查") { UpdateChecker.shared.checkNow() }
+            }
+            if let release = UpdateChecker.shared.available {
+                LabeledContent("TinySnip \(release.versionString) 已发布") {
+                    Button("下载") { UpdateChecker.shared.openAvailable() }
+                }
+            }
+            note("每 30 天向 GitHub 查询一次最新版本，只打开发布页面，不会自动下载或安装。")
+        }
+    }
+
+    private var keyAccount: String? {
+        guard navigation.page == .translation,
+              (try? AITranslationService.resolvedEndpointURL(settings.aiTranslationEndpoint)) != nil else { return nil }
+        return settings.aiKeychainAccount
+    }
+
+    private func loadAPIKey(for account: String?) async {
+        saveAPIKey()
+        loadedAccount = nil
+        loadedAPIKey = ""
+        apiKeyDraft = ""
+        apiKeyMessage = nil
+        isLoadingAPIKey = account != nil
+        guard let account else { return }
+        await keySaveTask?.value
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+            let key = try await TranslationKeychain.readInBackground(endpoint: account)
+            guard !Task.isCancelled, keyAccount == account else { return }
+            loadedAccount = account
+            loadedAPIKey = key
+            apiKeyDraft = key
+        } catch {
+            guard !Task.isCancelled, keyAccount == account else { return }
+            apiKeyMessage = error.localizedDescription
+        }
+        isLoadingAPIKey = false
+    }
+
+    private func saveAPIKey() {
+        guard let account = loadedAccount else { return }
+        let key = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard key != loadedAPIKey else { return }
+        loadedAPIKey = key
+        let previousSave = keySaveTask
+        keySaveTask = Task {
+            await previousSave?.value
+            do {
+                try await TranslationKeychain.saveInBackground(key, endpoint: account)
+            } catch {
+                if loadedAccount == account {
+                    apiKeyMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func runConnectionTest() {
+        saveAPIKey()
+        connectionTestMessage = nil
+        connectionTestSucceeded = false
+        isTestingConnection = true
+
+        let config = AITranslationConfig(
+            endpoint: settings.aiTranslationEndpoint,
+            model: settings.aiTranslationModel
+        )
+        let key = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        Task {
+            do {
+                try await AITranslationService.testConnection(config: config, apiKey: key)
+                isTestingConnection = false
+                guard config.endpoint == settings.aiTranslationEndpoint, config.model == settings.aiTranslationModel,
+                      key == apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+                connectionTestSucceeded = true
+                connectionTestMessage = String(localized: "连接成功")
+            } catch {
+                isTestingConnection = false
+                guard config.endpoint == settings.aiTranslationEndpoint, config.model == settings.aiTranslationModel,
+                      key == apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+                connectionTestSucceeded = false
+                connectionTestMessage = error.localizedDescription
+            }
         }
     }
 

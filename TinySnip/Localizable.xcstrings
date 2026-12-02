@@ -49,6 +49,118 @@
         }
       }
     },
+    "%lld 字符": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld chars"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 字元"
+          }
+        }
+      }
+    },
+    "AI 服务端内部错误（HTTP %lld），请稍后再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI service encountered an internal error (HTTP %lld). Please try again later."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 服務端內部錯誤（HTTP %lld），請稍後再試。"
+          }
+        }
+      }
+    },
+    "AI 未返回有效译文，请重试或更换模型。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI service returned an empty translation. Try again or choose another model."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 未傳回有效譯文，請重試或更換模型。"
+          }
+        }
+      }
+    },
+    "AI 翻译": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Translation"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 翻譯"
+          }
+        }
+      }
+    },
+    "AI 翻译请求失败（HTTP %lld）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI translation request failed (HTTP %lld)."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 翻譯請求失敗（HTTP %lld）。"
+          }
+        }
+      }
+    },
+    "AI 翻译请求超时，请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI translation request timed out. Please try again."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 翻譯請求逾時，請重試。"
+          }
+        }
+      }
+    },
+    "API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Key"
+          }
+        }
+      }
+    },
     "TinySnip %@ 已发布": {
       "localizations": {
         "en": {
@@ -125,6 +237,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "TinySnip 需要螢幕錄製權限才能截取視窗或螢幕區域。所有截圖與文字辨識皆在此 Mac 上處理。\n\n請在「系統設定 ▸ 隱私權與安全性 ▸ 螢幕錄製」中啟用 TinySnip。若系統要求重新開啟應用程式，請結束並重新啟動 TinySnip。"
+          }
+        }
+      }
+    },
+    "ocr.translate.action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯"
+          }
+        }
+      }
+    },
+    "sk-...（本地 Ollama 可留空）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sk-... (optional for local Ollama)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sk-...（本機 Ollama 可留空）"
+          }
+        }
+      }
+    },
+    "⌘↩ 复制并关闭 · Esc 取消": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌘↩ Copy & Close · Esc Cancel"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌘↩ 複製並關閉 · Esc 取消"
           }
         }
       }
@@ -225,6 +385,54 @@
         }
       }
     },
+    "交换源语言与目标语言": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swap source and target languages"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交換來源語言與目標語言"
+          }
+        }
+      }
+    },
+    "仅在主动点击「AI 翻译」时将文字发送至你配置的接口。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text is sent to your configured endpoint only when you explicitly click AI Translation."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅在主動點擊「AI 翻譯」時將文字傳送至你設定的接口。"
+          }
+        }
+      }
+    },
+    "仅虚化文字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blur Text Only"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅虛化文字"
+          }
+        }
+      }
+    },
     "从应用启动器、Spotlight 或“应用程序”打开 TinySnip 即可进入设置，重新显示图标。截图快捷键仍然可用。": {
       "localizations": {
         "en": {
@@ -253,6 +461,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "稍後"
+          }
+        }
+      }
+    },
+    "使用 AI 翻译时，原文会发送到配置的接口。测试连接只发送示例文字。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Translation sends the source text to the configured endpoint. Connection tests send only sample text."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 AI 翻譯時，原文會傳送至設定的端點。測試連線只會傳送範例文字。"
+          }
+        }
+      }
+    },
+    "使用配置的 AI 模型重新翻译": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-translate using your configured AI model"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用設定的 AI 模型重新翻譯"
           }
         }
       }
@@ -289,6 +529,54 @@
         }
       }
     },
+    "停止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止"
+          }
+        }
+      }
+    },
+    "停止 AI 翻译": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop AI Translation"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止 AI 翻譯"
+          }
+        }
+      }
+    },
+    "关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉"
+          }
+        }
+      }
+    },
     "写入系统剪贴板失败。": {
       "localizations": {
         "en": {
@@ -301,6 +589,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法寫入剪貼簿。"
+          }
+        }
+      }
+    },
+    "切换系统翻译与 AI 翻译的结果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch between system and AI translations"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換系統翻譯與 AI 翻譯的結果"
           }
         }
       }
@@ -353,6 +657,54 @@
         }
       }
     },
+    "前往设置…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往設定…"
+          }
+        }
+      }
+    },
+    "原文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原文"
+          }
+        }
+      }
+    },
+    "原文为空，无法翻译。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source text is empty."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原文為空，無法翻譯。"
+          }
+        }
+      }
+    },
     "反馈问题": {
       "localizations": {
         "en": {
@@ -401,70 +753,6 @@
         }
       }
     },
-    "正在识别文字…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recognizing text…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在辨識文字…"
-          }
-        }
-      }
-    },
-    "识别较慢，正在切换引擎重试…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recognition is slow. Switching engines and retrying…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "辨識較慢，正在切換引擎重試…"
-          }
-        }
-      }
-    },
-    "文字识别超时，请重试": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Text recognition timed out. Try again."
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "文字辨識逾時，請再試一次。"
-          }
-        }
-      }
-    },
-    "系统文字识别暂不可用，请重试": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System text recognition is unavailable. Try again."
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系統文字辨識暫時無法使用，請再試一次。"
-          }
-        }
-      }
-    },
     "取消 (Esc)": {
       "localizations": {
         "en": {
@@ -481,6 +769,86 @@
         }
       }
     },
+    "取消置顶": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin Window"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消釘選"
+          }
+        }
+      }
+    },
+    "合并换行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge Line Breaks"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合併換行"
+          }
+        }
+      }
+    },
+    "在本机处理文字。首次使用某种语言时，macOS 可能需要下载语言包。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text is processed on your Mac. macOS may need to download a language the first time you use it."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字會在 Mac 上處理。首次使用某種語言時，macOS 可能需要下載語言套件。"
+          }
+        }
+      }
+    },
+    "在翻译设置中填写接口地址和模型。远程接口还需要 API Key。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter an endpoint and model in Translation settings. Remote endpoints also require an API key."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在翻譯設定中填寫端點和模型。遠端端點還需要 API 金鑰。"
+          }
+        }
+      }
+    },
+    "复制原文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Source"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製原文"
+          }
+        }
+      }
+    },
     "复制图片 (Enter)": {
       "localizations": {
         "en": {
@@ -493,6 +861,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "拷貝影像（Enter）"
+          }
+        }
+      }
+    },
+    "复制并关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy & Close"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製並關閉"
+          }
+        }
+      }
+    },
+    "复制译文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Translation"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製譯文"
+          }
+        }
+      }
+    },
+    "复制译文并关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Translation and Close"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製譯文並關閉"
           }
         }
       }
@@ -577,6 +993,22 @@
         }
       }
     },
+    "尚未配置 AI 翻译": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Translation Not Configured"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未設定 AI 翻譯"
+          }
+        }
+      }
+    },
     "屏幕录制权限": {
       "localizations": {
         "en": {
@@ -625,6 +1057,22 @@
         }
       }
     },
+    "已复制原文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source text copied"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已複製原文"
+          }
+        }
+      }
+    },
     "已复制图片": {
       "localizations": {
         "en": {
@@ -653,6 +1101,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "已拷貝文字"
+          }
+        }
+      }
+    },
+    "已复制译文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation copied"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已複製譯文"
+          }
+        }
+      }
+    },
+    "已定位的文字区域均已打码": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All detected text regions are already redacted"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已定位的文字區域均已遮蔽"
           }
         }
       }
@@ -689,6 +1169,38 @@
         }
       }
     },
+    "弱": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "弱"
+          }
+        }
+      }
+    },
+    "强": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strong"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "強"
+          }
+        }
+      }
+    },
     "当前版本为 %@。在发布页面下载新版本，拖入“应用程序”文件夹替换即可。": {
       "localizations": {
         "en": {
@@ -701,6 +1213,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "目前版本為 %@。請從發佈頁面下載新版本，並拖到「應用程式」資料夾以取代目前的版本。"
+          }
+        }
+      }
+    },
+    "当前系统版本不支持 Apple 本机翻译（需 macOS 15+）。配置下方兼容接口后可使用「AI 翻译」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On-device Apple Translation requires macOS 15+. Configure an OpenAI-compatible API below to use AI Translation."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前系統版本不支援 Apple 本機翻譯（需 macOS 15+）。設定下方相容接口後即可使用「AI 翻譯」。"
           }
         }
       }
@@ -801,6 +1329,38 @@
         }
       }
     },
+    "截图": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截圖"
+          }
+        }
+      }
+    },
+    "截图、文字识别与系统翻译在本机处理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshots, OCR, and system translation run locally"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截圖、文字識別與系統翻譯於本機處理"
+          }
+        }
+      }
+    },
     "截图与文字识别仅在本机处理": {
       "localizations": {
         "en": {
@@ -865,6 +1425,22 @@
         }
       }
     },
+    "打开翻译设置…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Translation Settings…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟翻譯設定…"
+          }
+        }
+      }
+    },
     "打码": {
       "localizations": {
         "en": {
@@ -913,6 +1489,86 @@
         }
       }
     },
+    "按当前语言和原文再译一次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate the current text again"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按目前語言和原文再譯一次"
+          }
+        }
+      }
+    },
+    "接口发生了重定向（HTTP %lld），请填写最终的 Chat Completions 地址。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The endpoint redirected the request (HTTP %lld). Enter the final Chat Completions URL."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接口發生了重新導向（HTTP %lld），請填寫最終的 Chat Completions 位址。"
+          }
+        }
+      }
+    },
+    "接口地址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Endpoint URL"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接口位址"
+          }
+        }
+      }
+    },
+    "接口返回了无法识别的响应格式。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The endpoint returned an invalid response format."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接口傳回了無法識別的回應格式。"
+          }
+        }
+      }
+    },
+    "接口鉴权失败（HTTP %lld），请检查 API Key。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authentication failed (HTTP %lld). Check your API key."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接口驗證失敗（HTTP %lld），請檢查 API Key。"
+          }
+        }
+      }
+    },
     "撤销标注 (⌘Z)": {
       "localizations": {
         "en": {
@@ -929,6 +1585,22 @@
         }
       }
     },
+    "支持 OpenAI 兼容接口。API Key 保存在钥匙串，本地 Ollama 可留空。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports OpenAI-compatible endpoints. API keys are stored in Keychain. A key is optional for local Ollama."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支援與 OpenAI 相容的端點。API 金鑰儲存在鑰匙圈，本機 Ollama 可留空。"
+          }
+        }
+      }
+    },
     "文字": {
       "localizations": {
         "en": {
@@ -941,6 +1613,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "文字"
+          }
+        }
+      }
+    },
+    "文字识别超时，请重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text recognition timed out. Try again."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字辨識逾時，請再試一次。"
+          }
+        }
+      }
+    },
+    "文本超出模型上下文长度限制。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The text exceeds the model's context length limit."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字超出模型上下文長度限制。"
           }
         }
       }
@@ -973,6 +1677,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法開始截圖"
+          }
+        }
+      }
+    },
+    "无法访问系统钥匙串中的 API Key。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not access the API key in Keychain."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法存取系統鑰匙圈中的 API Key。"
+          }
+        }
+      }
+    },
+    "显示 API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show API Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示 API Key"
           }
         }
       }
@@ -1025,6 +1761,22 @@
         }
       }
     },
+    "未找到接口或模型（HTTP 404），请检查地址与模型名称。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Endpoint or model not found (HTTP 404). Check the URL and model name."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到接口或模型（HTTP 404），請檢查位址與模型名稱。"
+          }
+        }
+      }
+    },
     "未获得屏幕录制权限。": {
       "localizations": {
         "en": {
@@ -1053,6 +1805,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "未辨識到文字，可調整選取範圍後再試。"
+          }
+        }
+      }
+    },
+    "框内未识别到文字，可重新框选后重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No text found in the box. Draw it again to retry."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "框內未辨識到文字，可重新框選後再試。"
+          }
+        }
+      }
+    },
+    "框选后只打码框内文字，不覆盖整个区域": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After you drag a box, redact only the text inside it"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "框選後只打碼框內文字，不覆蓋整個區域"
           }
         }
       }
@@ -1089,6 +1873,22 @@
         }
       }
     },
+    "模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型"
+          }
+        }
+      }
+    },
     "橙色": {
       "localizations": {
         "en": {
@@ -1101,6 +1901,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "橙色"
+          }
+        }
+      }
+    },
+    "正在测试…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testing…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在測試…"
+          }
+        }
+      }
+    },
+    "正在翻译…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translating…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在翻譯…"
+          }
+        }
+      }
+    },
+    "正在识别文字…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognizing text…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在辨識文字…"
           }
         }
       }
@@ -1153,6 +2001,22 @@
         }
       }
     },
+    "测试连接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test Connection"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "測試連線"
+          }
+        }
+      }
+    },
     "深色": {
       "localizations": {
         "en": {
@@ -1165,6 +2029,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "深色"
+          }
+        }
+      }
+    },
+    "源语言": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source Language"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "來源語言"
+          }
+        }
+      }
+    },
+    "点击“翻译”以查看译文。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click Translate to see the result."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按一下「翻譯」即可查看譯文。"
+          }
+        }
+      }
+    },
+    "点击“翻译”会将原文发送到你配置的 AI 接口。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click Translate to send the source text to your configured AI endpoint."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按一下「翻譯」即可將原文傳送至你設定的 AI 端點。"
           }
         }
       }
@@ -1265,6 +2177,22 @@
         }
       }
     },
+    "目标语言": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target Language"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目標語言"
+          }
+        }
+      }
+    },
     "矩形": {
       "localizations": {
         "en": {
@@ -1277,6 +2205,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "矩形"
+          }
+        }
+      }
+    },
+    "窗口置顶": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin Window on Top"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "視窗置頂"
           }
         }
       }
@@ -1309,6 +2253,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "箭頭"
+          }
+        }
+      }
+    },
+    "系统文字识别暂不可用，请重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System text recognition is unavailable. Try again."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統文字辨識暫時無法使用，請再試一次。"
+          }
+        }
+      }
+    },
+    "系统翻译": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Translation"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統翻譯"
+          }
+        }
+      }
+    },
+    "系统翻译不支持从%@翻译为%@。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Translation does not support translating from %1$@ to %2$@."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統翻譯不支援從 %1$@ 翻譯為 %2$@。"
+          }
+        }
+      }
+    },
+    "系统翻译暂不可用。可在“系统设置 ▸ 通用 ▸ 语言与地区 ▸ 翻译语言”中下载所需语言。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Translation is unavailable. Download the required languages in System Settings ▸ General ▸ Language & Region ▸ Translation Languages."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統翻譯暫時無法使用。可在「系統設定 ▸ 一般 ▸ 語言與地區 ▸ 翻譯語言」中下載所需語言。"
+          }
+        }
+      }
+    },
+    "系统翻译需要 macOS 15 或更高版本。你也可以配置 AI 翻译。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Translation requires macOS 15 or later. You can also set up AI Translation."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統翻譯需要 macOS 15 或以上版本。你也可以設定 AI 翻譯。"
           }
         }
       }
@@ -1361,6 +2385,118 @@
         }
       }
     },
+    "编辑文本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Text"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編輯文字"
+          }
+        }
+      }
+    },
+    "编辑文本或翻译文本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit text or translate text"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編輯文字或翻譯文字"
+          }
+        }
+      }
+    },
+    "翻译": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯"
+          }
+        }
+      }
+    },
+    "翻译失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation Failed"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯失敗"
+          }
+        }
+      }
+    },
+    "翻译文本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯文字"
+          }
+        }
+      }
+    },
+    "翻译方式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation Provider"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯方式"
+          }
+        }
+      }
+    },
+    "自动合并同一段落内的 OCR 视觉换行，提升长句翻译连贯性": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically merge soft OCR line wraps within paragraphs for smoother translation"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動合併同一段落內的 OCR 視覺換行，提升長句翻譯連貫性"
+          }
+        }
+      }
+    },
     "自动检查更新": {
       "localizations": {
         "en": {
@@ -1393,6 +2529,22 @@
         }
       }
     },
+    "虚化等级：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blur level: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛化等級：%@"
+          }
+        }
+      }
+    },
     "设置…": {
       "localizations": {
         "en": {
@@ -1405,6 +2557,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "設定…"
+          }
+        }
+      }
+    },
+    "识别文本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognized Text"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "識別文字"
+          }
+        }
+      }
+    },
+    "识别结果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognized Text"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "辨識結果"
+          }
+        }
+      }
+    },
+    "识别较慢，正在切换引擎重试…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognition is slow. Switching engines and retrying…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "辨識較慢，正在切換引擎重試…"
           }
         }
       }
@@ -1425,6 +2625,70 @@
         }
       }
     },
+    "译文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "譯文"
+          }
+        }
+      }
+    },
+    "译文可能被模型截断，请减少文本长度或更换模型。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The translation was truncated by the model. Try shorter text or another model."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "譯文可能已被模型截斷，請減少文字長度或更換模型。"
+          }
+        }
+      }
+    },
+    "请先在设置中填写接口地址和模型名称（远程接口还需填写 API Key）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set the endpoint URL and model name in Settings first (remote endpoints also require an API key)."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先在設定中填寫接口位址與模型名稱（遠端接口還需填寫 API Key）。"
+          }
+        }
+      }
+    },
+    "请在设置中填写 OpenAI 兼容接口地址、模型和 API Key（本地 Ollama 可不填 Key）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter an OpenAI-compatible endpoint URL, model, and API key in Settings (API key is optional for local Ollama)."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在設定中填寫 OpenAI 相容接口位址、模型與 API Key（本機 Ollama 可不填 Key）。"
+          }
+        }
+      }
+    },
     "请按下快捷键…": {
       "localizations": {
         "en": {
@@ -1437,6 +2701,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "請按下快速鍵…"
+          }
+        }
+      }
+    },
+    "请求过于频繁或额度不足（HTTP 429），请稍后再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rate limited or quota exceeded (HTTP 429). Please try again later."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請求過於頻繁或額度不足（HTTP 429），請稍後再試。"
+          }
+        }
+      }
+    },
+    "请输入有效的 HTTPS 接口地址（仅 localhost 允许使用 HTTP）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a valid HTTPS endpoint URL (HTTP is allowed only for localhost)."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請輸入有效的 HTTPS 接口位址（僅 localhost 允許使用 HTTP）。"
           }
         }
       }
@@ -1469,6 +2765,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "略過此版本"
+          }
+        }
+      }
+    },
+    "连接成功": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線成功"
+          }
+        }
+      }
+    },
+    "连接测试超时，请检查接口地址与网络后重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection test timed out. Check the endpoint URL and network connection."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線測試逾時，請檢查接口位址與網路後重試。"
           }
         }
       }
@@ -1521,6 +2849,22 @@
         }
       }
     },
+    "配置 AI 翻译": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Up AI Translation"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 AI 翻譯"
+          }
+        }
+      }
+    },
     "重新尝试截图": {
       "localizations": {
         "en": {
@@ -1537,6 +2881,22 @@
         }
       }
     },
+    "重新翻译": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-translate"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新翻譯"
+          }
+        }
+      }
+    },
     "重试": {
       "localizations": {
         "en": {
@@ -1549,6 +2909,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "再試一次"
+          }
+        }
+      }
+    },
+    "隐藏 API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide API Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱藏 API Key"
           }
         }
       }
@@ -1645,6 +3021,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "黑色"
+          }
+        }
+      }
+    },
+    "默认使用系统本机翻译（免费、离线可用）。翻译时可以点「AI 翻译」，支持 OpenAI、DeepSeek、OpenRouter、Ollama 等兼容接口。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses Apple's free on-device translation by default. Use AI Translation in the translation panel for OpenAI, DeepSeek, OpenRouter, Ollama, and other compatible APIs."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設使用系統本機翻譯（免費、離線可用）。翻譯時可以點「AI 翻譯」，支援 OpenAI、DeepSeek、OpenRouter、Ollama 等相容接口。"
           }
         }
       }

@@ -16,6 +16,13 @@ enum OCRResult: Equatable, Sendable {
     case failed(OCRError)
 }
 
+enum OCRLinesResult: Equatable, Sendable {
+    case lines([OCRService.RecognizedLine])
+    case noTextFound
+    case cancelled
+    case failed(OCRError)
+}
+
 enum OCRStage: Equatable, Sendable {
     case recognizing
     case retryingFallback
@@ -43,20 +50,48 @@ enum OCRService {
         var fallbackTimeoutNanoseconds: UInt64
     }
 
+    private enum InternalAttempt: Sendable {
+        case lines([RecognizedLine])
+        case noTextFound
+        case cancelled
+        case timedOut
+        case failed
+
+        init(debugAttempt: OCREngineAttempt) {
+            switch debugAttempt {
+            case .text(let text):
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    self = .noTextFound
+                } else {
+                    self = .lines([RecognizedLine(text: trimmed, boundingBox: CGRect(x: 0, y: 0, width: 1, height: 1))])
+                }
+            case .noTextFound:
+                self = .noTextFound
+            case .cancelled:
+                self = .cancelled
+            case .timedOut:
+                self = .timedOut
+            case .failed:
+                self = .failed
+            }
+        }
+    }
+
     /// Blocks `VNImageRequestHandler.perform` from keeping the caller waiting after the deadline.
     /// A stuck Vision task does not finish when its `Task` is cancelled, so the continuation is
     /// resumed immediately and `VNRequest.cancel()` is only a best-effort stop.
     private final class AttemptBox: @unchecked Sendable {
         private let lock = NSLock()
-        private var continuation: CheckedContinuation<OCREngineAttempt, Never>?
-        private var pending: OCREngineAttempt?
+        private var continuation: CheckedContinuation<InternalAttempt, Never>?
+        private var pending: InternalAttempt?
         private var resumed = false
         private var request: VNRecognizeTextRequest?
         private var operationTask: Task<Void, Never>?
         private var timeoutTask: Task<Void, Never>?
 
-        func setContinuation(_ continuation: CheckedContinuation<OCREngineAttempt, Never>) {
-            let pending: OCREngineAttempt? = lock.withLock {
+        func setContinuation(_ continuation: CheckedContinuation<InternalAttempt, Never>) {
+            let pending: InternalAttempt? = lock.withLock {
                 if resumed {
                     return self.pending
                 }
@@ -108,8 +143,8 @@ enum OCRService {
             snapshot.1?.cancel()
         }
 
-        func resume(_ result: OCREngineAttempt) {
-            let action: (CheckedContinuation<OCREngineAttempt, Never>?, Task<Void, Never>?, Task<Void, Never>?) = lock.withLock {
+        func resume(_ result: InternalAttempt) {
+            let action: (CheckedContinuation<InternalAttempt, Never>?, Task<Void, Never>?, Task<Void, Never>?) = lock.withLock {
                 if resumed {
                     return (nil, nil, nil)
                 }
@@ -135,8 +170,24 @@ enum OCRService {
         _ image: CGImage,
         onStageChange: (@Sendable (OCRStage) -> Void)? = nil
     ) async -> OCRResult {
+        switch await recognizeLines(image, onStageChange: onStageChange) {
+        case .lines(let lines):
+            return assemble(lines)
+        case .noTextFound:
+            return .noTextFound
+        case .cancelled:
+            return .cancelled
+        case .failed(let error):
+            return .failed(error)
+        }
+    }
+
+    nonisolated static func recognizeLines(
+        _ image: CGImage,
+        onStageChange: (@Sendable (OCRStage) -> Void)? = nil
+    ) async -> OCRLinesResult {
         let work = Task.detached(priority: .userInitiated) {
-            await recognizeOffMain(image, onStageChange: onStageChange)
+            await recognizeLinesOffMain(image, onStageChange: onStageChange)
         }
         return await withTaskCancellationHandler {
             await work.value
@@ -175,10 +226,93 @@ enum OCRService {
         return text.isEmpty ? .noTextFound : .text(text)
     }
 
-    private nonisolated static func recognizeOffMain(
+    /// Converts Vision normalized bottom-left text bounding boxes into flipped display-point
+    /// redaction rects, padded for glyph coverage, merged for adjacent same-line fragments,
+    /// and filtered against existing redactions.
+    static func textRedactionRects(
+        from lines: [RecognizedLine],
+        croppedDisplayRect: CGRect,
+        selectionRect: CGRect,
+        existingRedactions: [CGRect] = []
+    ) -> [CGRect] {
+        guard croppedDisplayRect.width > 0, croppedDisplayRect.height > 0,
+              selectionRect.width >= 4, selectionRect.height >= 4 else {
+            return []
+        }
+
+        let candidates: [CGRect] = lines.compactMap { line in
+            let box = line.boundingBox
+            let rawRect = CGRect(
+                x: croppedDisplayRect.minX + box.minX * croppedDisplayRect.width,
+                y: croppedDisplayRect.minY + (1.0 - box.maxY) * croppedDisplayRect.height,
+                width: box.width * croppedDisplayRect.width,
+                height: box.height * croppedDisplayRect.height
+            )
+            guard rawRect.width >= 2, rawRect.height >= 2 else { return nil }
+            let padX = max(2.0, rawRect.height * 0.14)
+            let padY = max(1.5, rawRect.height * 0.10)
+            let padded = rawRect.insetBy(dx: -padX, dy: -padY).intersection(selectionRect)
+            guard !padded.isNull, padded.width >= 4, padded.height >= 4 else { return nil }
+            return padded
+        }
+
+        let rows = groupRectRows(candidates)
+        var merged: [CGRect] = []
+        for row in rows {
+            for rect in row {
+                if let last = merged.last, shouldMergeSameLineRects(last, rect) {
+                    merged[merged.count - 1] = last.union(rect)
+                } else {
+                    merged.append(rect)
+                }
+            }
+        }
+
+        let existingNormalized = existingRedactions
+            .map(\.standardized)
+            .filter { $0.width >= 1 && $0.height >= 1 }
+        return merged.filter { candidate in
+            let candidateArea = candidate.width * candidate.height
+            guard candidateArea > 0 else { return false }
+            return !existingNormalized.contains { existing in
+                let overlap = candidate.intersection(existing)
+                guard !overlap.isNull else { return false }
+                return (overlap.width * overlap.height) / candidateArea >= 0.85
+            }
+        }
+    }
+
+    private static func groupRectRows(_ rects: [CGRect]) -> [[CGRect]] {
+        let sortedTopDown = rects.sorted { $0.midY < $1.midY }
+        var rows: [[CGRect]] = []
+        for rect in sortedTopDown {
+            if var lastRow = rows.last,
+               let anchor = lastRow.first,
+               abs(rect.midY - anchor.midY) < max(anchor.height, rect.height) * 0.55 {
+                lastRow.append(rect)
+                rows[rows.count - 1] = lastRow
+            } else {
+                rows.append([rect])
+            }
+        }
+        return rows.map { $0.sorted { $0.minX < $1.minX } }
+    }
+
+    private static func shouldMergeSameLineRects(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+        let overlapY = min(lhs.maxY, rhs.maxY) - max(lhs.minY, rhs.minY)
+        let minH = min(lhs.height, rhs.height)
+        let maxH = max(lhs.height, rhs.height)
+        guard minH > 0, overlapY >= minH * 0.6, maxH <= minH * 1.6 else {
+            return false
+        }
+        let gapX = max(lhs.minX, rhs.minX) - min(lhs.maxX, rhs.maxX)
+        return gapX <= minH * 0.6
+    }
+
+    private nonisolated static func recognizeLinesOffMain(
         _ image: CGImage,
         onStageChange: (@Sendable (OCRStage) -> Void)?
-    ) async -> OCRResult {
+    ) async -> OCRLinesResult {
         let hooks = debugHooks.withLock { $0 }
         let primaryTimeout = hooks?.primaryTimeoutNanoseconds ?? defaultTimeoutNanoseconds
         let fallbackTimeout = hooks?.fallbackTimeoutNanoseconds ?? defaultTimeoutNanoseconds
@@ -188,12 +322,12 @@ enum OCRService {
             return .cancelled
         }
 
-        var primaryFailure: OCREngineAttempt?
+        var primaryFailure: InternalAttempt?
         if primaryEngineEnabled.withLock({ $0 }) {
             let primary = await runPrimary(image: image, timeout: primaryTimeout, debug: hooks?.primary)
             switch primary {
-            case .text(let text):
-                return normalizedText(text)
+            case .lines(let lines):
+                return lines.isEmpty ? .noTextFound : .lines(lines)
             case .noTextFound:
                 return .noTextFound
             case .cancelled:
@@ -211,8 +345,8 @@ enum OCRService {
 
         let fallback = await runFallback(image: image, timeout: fallbackTimeout, debug: hooks?.fallback)
         switch fallback {
-        case .text(let text):
-            return normalizedText(text)
+        case .lines(let lines):
+            return lines.isEmpty ? .noTextFound : .lines(lines)
         case .noTextFound:
             return .noTextFound
         case .cancelled:
@@ -220,26 +354,21 @@ enum OCRService {
         case .timedOut:
             return .failed(.timedOut)
         case .failed:
-            if primaryFailure == .timedOut {
+            if case .timedOut = primaryFailure {
                 return .failed(.timedOut)
             }
             return .failed(.engineFailed)
         }
     }
 
-    private nonisolated static func normalizedText(_ text: String) -> OCRResult {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? .noTextFound : .text(trimmed)
-    }
-
     private nonisolated static func runPrimary(
         image: CGImage,
         timeout: UInt64,
         debug: (@Sendable () async -> OCREngineAttempt)?
-    ) async -> OCREngineAttempt {
+    ) async -> InternalAttempt {
         if let debug {
             return await runLogged("debug-primary", timeout: timeout) {
-                await debug()
+                InternalAttempt(debugAttempt: await debug())
             }
         }
         if #available(macOS 15.0, *) {
@@ -252,10 +381,10 @@ enum OCRService {
         image: CGImage,
         timeout: UInt64,
         debug: (@Sendable () async -> OCREngineAttempt)?
-    ) async -> OCREngineAttempt {
+    ) async -> InternalAttempt {
         if let debug {
             return await runLogged("debug-fallback", timeout: timeout) {
-                await debug()
+                InternalAttempt(debugAttempt: await debug())
             }
         }
         // Accurate Chinese recognition on CPU (then GPU). Avoids the default ANE path that stalls on macOS 27.
@@ -263,7 +392,7 @@ enum OCRService {
     }
 
     @available(macOS 15.0, *)
-    private nonisolated static func runModern(image: CGImage, timeout: UInt64) async -> OCREngineAttempt {
+    private nonisolated static func runModern(image: CGImage, timeout: UInt64) async -> InternalAttempt {
         await runLogged("modern-accurate", timeout: timeout) {
             var request = RecognizeTextRequest()
             request.recognitionLevel = .accurate
@@ -278,7 +407,7 @@ enum OCRService {
                     guard !text.isEmpty else { return nil }
                     return RecognizedLine(text: text, boundingBox: observation.boundingBox.cgRect)
                 }
-                return attempt(from: assemble(lines))
+                return lines.isEmpty ? .noTextFound : .lines(lines)
             } catch is CancellationError {
                 return .cancelled
             } catch {
@@ -292,11 +421,11 @@ enum OCRService {
         forceNonANE: Bool,
         timeout: UInt64,
         engine: String
-    ) async -> OCREngineAttempt {
+    ) async -> InternalAttempt {
         let box = AttemptBox()
         let started = CFAbsoluteTimeGetCurrent()
         let attempt = await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<OCREngineAttempt, Never>) in
+            await withCheckedContinuation { (continuation: CheckedContinuation<InternalAttempt, Never>) in
                 box.setContinuation(continuation)
                 if box.hasResumed { return }
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -323,7 +452,7 @@ enum OCRService {
         image: CGImage,
         forceNonANE: Bool,
         box: AttemptBox
-    ) -> OCREngineAttempt {
+    ) -> InternalAttempt {
         if box.hasResumed {
             return .cancelled
         }
@@ -353,14 +482,14 @@ enum OCRService {
             guard !text.isEmpty else { return nil }
             return RecognizedLine(text: text, boundingBox: observation.boundingBox)
         }
-        return attempt(from: assemble(lines))
+        return lines.isEmpty ? .noTextFound : .lines(lines)
     }
 
     private nonisolated static func runLogged(
         _ engine: String,
         timeout: UInt64,
-        operation: @escaping @Sendable () async -> OCREngineAttempt
-    ) async -> OCREngineAttempt {
+        operation: @escaping @Sendable () async -> InternalAttempt
+    ) async -> InternalAttempt {
         let started = CFAbsoluteTimeGetCurrent()
         let attempt = await runAsyncAttempt(timeoutNanoseconds: timeout, operation: operation)
         log(engine: engine, started: started, attempt: attempt)
@@ -369,11 +498,11 @@ enum OCRService {
 
     private nonisolated static func runAsyncAttempt(
         timeoutNanoseconds: UInt64,
-        operation: @escaping @Sendable () async -> OCREngineAttempt
-    ) async -> OCREngineAttempt {
+        operation: @escaping @Sendable () async -> InternalAttempt
+    ) async -> InternalAttempt {
         let box = AttemptBox()
         return await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<OCREngineAttempt, Never>) in
+            await withCheckedContinuation { (continuation: CheckedContinuation<InternalAttempt, Never>) in
                 box.setContinuation(continuation)
                 if box.hasResumed { return }
                 let task = Task {
@@ -395,26 +524,11 @@ enum OCRService {
         }
     }
 
-    private nonisolated static func attempt(from result: OCRResult) -> OCREngineAttempt {
-        switch result {
-        case .text(let text):
-            return .text(text)
-        case .noTextFound:
-            return .noTextFound
-        case .cancelled:
-            return .cancelled
-        case .failed(.timedOut):
-            return .timedOut
-        case .failed(.engineFailed):
-            return .failed
-        }
-    }
-
-    private nonisolated static func log(engine: String, started: CFAbsoluteTime, attempt: OCREngineAttempt) {
+    private nonisolated static func log(engine: String, started: CFAbsoluteTime, attempt: InternalAttempt) {
         let milliseconds = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
         let outcome: String
         switch attempt {
-        case .text:
+        case .lines:
             outcome = "text"
         case .noTextFound:
             outcome = "noText"

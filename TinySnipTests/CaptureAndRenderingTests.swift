@@ -103,8 +103,8 @@ final class CaptureAndRenderingTests: XCTestCase {
         let blurRect = CGRect(x: 60, y: 50, width: 100, height: 80)
         let mosaicRect = CGRect(x: 200, y: 50, width: 100, height: 80)
         let annotations = [
-            Annotation(kind: .redact(style: .blur, rect: blurRect)),
-            Annotation(kind: .redact(style: .mosaic, rect: mosaicRect)),
+            Annotation(kind: .redact(style: .blur, level: .medium, rect: blurRect)),
+            Annotation(kind: .redact(style: .mosaic, level: .medium, rect: mosaicRect)),
             Annotation(kind: .shape(kind: .ellipse, rect: CGRect(x: 90, y: 150, width: 70, height: 70), color: .red, lineWidth: 4)),
             Annotation(kind: .arrow(start: CGPoint(x: 180, y: 190), end: CGPoint(x: 310, y: 190), color: .green, lineWidth: 4)),
             Annotation(kind: .brush(points: [CGPoint(x: 80, y: 220), CGPoint(x: 140, y: 230), CGPoint(x: 210, y: 225)], color: .blue, lineWidth: 3.5)),
@@ -156,6 +156,65 @@ final class CaptureAndRenderingTests: XCTestCase {
         XCTAssertThrowsError(try DeliveryService.savePNG(composite, backingScale: 2.0, to: invalidURL))
     }
 
+    func testRedactLevelsProduceDistinctBlurAndMosaicOutputs() throws {
+        let displaySize = CGSize(width: 400, height: 300)
+        // Coarse 120px checkerboard for blur contrast comparison across 12/24/48px Gaussian sigmas.
+        let blurBase = makeCheckerboardImage(width: 800, height: 600, cellSize: 120)
+        let blurCache = EffectImageCache(baseImage: blurBase, displayScale: 2.0)
+
+        let blurLight = try XCTUnwrap(blurCache.image(for: .blur, level: .light))
+        let blurMedium = try XCTUnwrap(blurCache.image(for: .blur, level: .medium))
+        let blurHeavy = try XCTUnwrap(blurCache.image(for: .blur, level: .heavy))
+
+        func blockContrast(_ image: CGImage) -> Int {
+            let darkCenter = samplePixelRGB(image, x: 180, y: 180)[0]
+            let lightCenter = samplePixelRGB(image, x: 300, y: 180)[0]
+            return abs(Int(lightCenter) - Int(darkCenter))
+        }
+        let lightContrast = blockContrast(blurLight)
+        let mediumContrast = blockContrast(blurMedium)
+        let heavyContrast = blockContrast(blurHeavy)
+        XCTAssertGreaterThan(lightContrast, mediumContrast)
+        XCTAssertGreaterThan(mediumContrast, heavyContrast)
+
+        let mosaicBase = makeCheckerboardImage(width: 800, height: 600)
+        let mosaicCache = EffectImageCache(baseImage: mosaicBase, displayScale: 2.0)
+        let mosaicLight = try XCTUnwrap(mosaicCache.image(for: .mosaic, level: .light))
+        let mosaicMedium = try XCTUnwrap(mosaicCache.image(for: .mosaic, level: .medium))
+        let mosaicHeavy = try XCTUnwrap(mosaicCache.image(for: .mosaic, level: .heavy))
+
+        let sampleCoords = stride(from: 300, to: 420, by: 6).map { ($0, 310) }
+        let lightPixels = sampleCoords.map { samplePixelRGB(mosaicLight, x: $0.0, y: $0.1) }
+        let mediumPixels = sampleCoords.map { samplePixelRGB(mosaicMedium, x: $0.0, y: $0.1) }
+        let heavyPixels = sampleCoords.map { samplePixelRGB(mosaicHeavy, x: $0.0, y: $0.1) }
+        XCTAssertNotEqual(lightPixels, mediumPixels)
+        XCTAssertNotEqual(mediumPixels, heavyPixels)
+
+        // Verify composite rendering respects per-annotation RedactLevel.
+        let selection = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let lightRect = CGRect(x: 20, y: 20, width: 170, height: 150)
+        let heavyRect = CGRect(x: 200, y: 20, width: 170, height: 150)
+        let composite = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
+            baseImage: blurBase,
+            displaySize: displaySize,
+            selectionRect: selection,
+            annotations: [
+                Annotation(kind: .redact(style: .blur, level: .light, rect: lightRect)),
+                Annotation(kind: .redact(style: .blur, level: .heavy, rect: heavyRect))
+            ],
+            effectCache: blurCache
+        ))
+        let leftContrast = abs(
+            Int(samplePixelRGB(composite, x: 180, y: 180)[0]) -
+            Int(samplePixelRGB(composite, x: 300, y: 180)[0])
+        )
+        let rightContrast = abs(
+            Int(samplePixelRGB(composite, x: 420, y: 180)[0]) -
+            Int(samplePixelRGB(composite, x: 540, y: 180)[0])
+        )
+        XCTAssertGreaterThan(leftContrast, rightContrast)
+    }
+
     func testToolbarPositionerSmallAndEdgeSelectionsStayInBounds() {
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let containerSize = CGSize(width: 480, height: 90)
@@ -194,9 +253,151 @@ final class CaptureAndRenderingTests: XCTestCase {
         XCTAssertLessThanOrEqual(fullPlacement.origin.y + containerSize.height, screen.height - 10)
     }
 
+    func testOverlayCanvasCursorResolution() {
+        let selection = CGRect(x: 100, y: 100, width: 400, height: 300)
+        let toolbar = CGRect(x: 100, y: 408, width: 400, height: 42)
+        let activeText = CGRect(x: 150, y: 150, width: 120, height: 32)
+
+        // Selecting phase always uses crosshair
+        XCTAssertEqual(
+            OverlayCanvasView.resolveCursor(
+                phase: .selecting,
+                activeTool: nil,
+                selectionRect: .zero,
+                toolbarFrame: nil,
+                activeTextFrame: nil,
+                point: CGPoint(x: 50, y: 50)
+            ),
+            .crosshair
+        )
+
+        // Shape (rectangle) & redact (mosaic) tools: crosshair inside selection, arrow on toolbar and outside selection
+        for tool in [AnnotationTool.shape, .redact, .arrow, .brush] {
+            XCTAssertEqual(
+                OverlayCanvasView.resolveCursor(
+                    phase: .editing,
+                    activeTool: tool,
+                    selectionRect: selection,
+                    toolbarFrame: toolbar,
+                    activeTextFrame: nil,
+                    point: CGPoint(x: 250, y: 250)
+                ),
+                .crosshair
+            )
+            XCTAssertEqual(
+                OverlayCanvasView.resolveCursor(
+                    phase: .editing,
+                    activeTool: tool,
+                    selectionRect: selection,
+                    toolbarFrame: toolbar,
+                    activeTextFrame: nil,
+                    point: CGPoint(x: 200, y: 425)
+                ),
+                .arrow
+            )
+            XCTAssertEqual(
+                OverlayCanvasView.resolveCursor(
+                    phase: .editing,
+                    activeTool: tool,
+                    selectionRect: selection,
+                    toolbarFrame: toolbar,
+                    activeTextFrame: nil,
+                    point: CGPoint(x: 30, y: 30)
+                ),
+                .arrow
+            )
+        }
+
+        // Toolbar overlapping a resize handle still stays arrow
+        let overlappingToolbar = CGRect(x: 90, y: 390, width: 300, height: 42)
+        XCTAssertEqual(
+            OverlayCanvasView.resolveCursor(
+                phase: .editing,
+                activeTool: .shape,
+                selectionRect: selection,
+                toolbarFrame: overlappingToolbar,
+                activeTextFrame: nil,
+                point: CGPoint(x: 100, y: 400)
+            ),
+            .arrow
+        )
+
+        // Resize handle outside toolbar uses crosshair
+        XCTAssertEqual(
+            OverlayCanvasView.resolveCursor(
+                phase: .editing,
+                activeTool: nil,
+                selectionRect: selection,
+                toolbarFrame: toolbar,
+                activeTextFrame: nil,
+                point: CGPoint(x: 100, y: 100)
+            ),
+            .crosshair
+        )
+
+        // Text tool and active text view use I-beam inside selection, arrow outside / on toolbar
+        XCTAssertEqual(
+            OverlayCanvasView.resolveCursor(
+                phase: .editing,
+                activeTool: .text,
+                selectionRect: selection,
+                toolbarFrame: toolbar,
+                activeTextFrame: nil,
+                point: CGPoint(x: 250, y: 250)
+            ),
+            .iBeam
+        )
+        XCTAssertEqual(
+            OverlayCanvasView.resolveCursor(
+                phase: .editing,
+                activeTool: nil,
+                selectionRect: selection,
+                toolbarFrame: toolbar,
+                activeTextFrame: activeText,
+                point: CGPoint(x: 180, y: 165)
+            ),
+            .iBeam
+        )
+        XCTAssertEqual(
+            OverlayCanvasView.resolveCursor(
+                phase: .editing,
+                activeTool: .text,
+                selectionRect: selection,
+                toolbarFrame: toolbar,
+                activeTextFrame: nil,
+                point: CGPoint(x: 200, y: 425)
+            ),
+            .arrow
+        )
+
+        // Select/move mode (nil tool) uses openHand inside selection and arrow outside
+        XCTAssertEqual(
+            OverlayCanvasView.resolveCursor(
+                phase: .editing,
+                activeTool: nil,
+                selectionRect: selection,
+                toolbarFrame: toolbar,
+                activeTextFrame: nil,
+                point: CGPoint(x: 250, y: 250)
+            ),
+            .openHand
+        )
+        XCTAssertEqual(
+            OverlayCanvasView.resolveCursor(
+                phase: .editing,
+                activeTool: nil,
+                selectionRect: selection,
+                toolbarFrame: toolbar,
+                activeTextFrame: nil,
+                point: CGPoint(x: 30, y: 30)
+            ),
+            .arrow
+        )
+    }
+
     // MARK: - Helpers
 
-    private func makeCheckerboardImage(width: Int, height: Int) -> CGImage {
+    private func makeCheckerboardImage(width: Int, height: Int, cellSize: Int = 16) -> CGImage {
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         let context = CGContext(
             data: nil,
@@ -207,12 +408,11 @@ final class CaptureAndRenderingTests: XCTestCase {
             space: colorSpace,
             bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         )!
-        let cell = 16
-        for y in stride(from: 0, to: height, by: cell) {
-            for x in stride(from: 0, to: width, by: cell) {
-                let dark = ((x / cell) + (y / cell)) % 2 == 0
+        for y in stride(from: 0, to: height, by: cellSize) {
+            for x in stride(from: 0, to: width, by: cellSize) {
+                let dark = ((x / cellSize) + (y / cellSize)) % 2 == 0
                 context.setFillColor(dark ? NSColor(white: 0.12, alpha: 1).cgColor : NSColor(white: 0.94, alpha: 1).cgColor)
-                context.fill(CGRect(x: x, y: y, width: cell, height: cell))
+                context.fill(CGRect(x: x, y: y, width: cellSize, height: cellSize))
             }
         }
         return context.makeImage()!

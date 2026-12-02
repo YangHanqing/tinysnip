@@ -23,6 +23,7 @@ final class CaptureCoordinator {
     private var activeOCRStage: OCRStage = .recognizing
 
     func startInteractiveCapture() {
+        ToastHUD.dismiss()
         guard !isStarting, !isShowingSavePanel else { return }
         if isCapturing {
             cancelAll()
@@ -51,6 +52,7 @@ final class CaptureCoordinator {
     }
 
     func startCurrentScreenCapture() {
+        ToastHUD.dismiss()
         guard !isStarting, !isShowingSavePanel else { return }
         if isCapturing {
             cancelAll()
@@ -106,6 +108,7 @@ final class CaptureCoordinator {
             initial.window.makeKeyAndOrderFront(nil)
             initial.window.makeFirstResponder(initial.canvas)
             initial.canvas.updateHoverAtGlobalMouse(initialMouse)
+            initial.canvas.refreshCursorForCurrentMouse()
         }
     }
 
@@ -118,10 +121,23 @@ final class CaptureCoordinator {
         activeSessions.append(entry)
         entry.window.makeKeyAndOrderFront(nil)
         entry.window.makeFirstResponder(entry.canvas)
+        entry.canvas.refreshCursorForCurrentMouse()
     }
 
     private func makeSessionEntry(snapshot: DisplaySnapshot, preselectedFullScreen: Bool) -> ActiveDisplaySession {
-        let state = CaptureSessionState()
+        let settings = AppSettings.shared
+        let state = CaptureSessionState(
+            redactStyle: settings.redactStyle,
+            redactLevel: settings.redactLevel,
+            redactTextOnly: settings.redactTextOnly,
+            onRedactPreferenceChanged: { style, level in
+                settings.redactStyle = style
+                settings.redactLevel = level
+            },
+            onRedactTextOnlyChanged: { textOnly in
+                settings.redactTextOnly = textOnly
+            }
+        )
         if preselectedFullScreen {
             state.enterEditing(with: CGRect(origin: .zero, size: snapshot.displaySize))
         }
@@ -143,6 +159,9 @@ final class CaptureCoordinator {
             },
             onCopyOCRText: { [weak self] displayID in
                 self?.performCopyOCRText(displayID: displayID)
+            },
+            onRedactText: { [weak self] displayID, region in
+                self?.performRedactText(displayID: displayID, region: region)
             },
             onCancelOCR: { [weak self] _ in
                 self?.cancelActiveOCR(clearProgressBanner: true)
@@ -289,7 +308,7 @@ final class CaptureCoordinator {
     }
 
     private func performCopyOCRText(displayID: CGDirectDisplayID) {
-        guard !isShowingSavePanel, let entry = entry(for: displayID), !entry.state.isRunningOCR else { return }
+        guard !isShowingSavePanel, let entry = entry(for: displayID), !entry.state.isBusyWithOCR else { return }
         entry.canvas.commitActiveTextEditing()
 
         let state = entry.state
@@ -307,25 +326,8 @@ final class CaptureCoordinator {
             return
         }
 
-        let token = UUID()
-        activeOCRToken = token
-        activeOCRStage = .recognizing
-        state.isRunningOCR = true
-        state.statusMessage = nil
-        entry.canvas.refreshToolbarLayout()
-
-        ocrProgressHintTask?.cancel()
-        ocrProgressHintTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled, self.activeOCRToken == token else { return }
-            guard let currentEntry = self.entry(for: displayID), currentEntry.state === state else { return }
-            state.statusMessage = self.ocrProgressBanner(for: self.activeOCRStage)
-            currentEntry.canvas.refreshToolbarLayout()
-        }
-
+        let token = startOCRProgress(displayID: displayID, entry: entry, isRedactingText: false)
         let task = Task { @MainActor in
-            // The stage callback is @Sendable and runs off the main actor. Hop back without
-            // capturing this MainActor coordinator in that closure.
             let result = await OCRService.recognize(image) { stage in
                 Task { @MainActor in
                     CaptureCoordinator.shared.updateOCRStage(stage, token: token, displayID: displayID)
@@ -343,6 +345,132 @@ final class CaptureCoordinator {
         activeOCRTask = task
     }
 
+    private func performRedactText(displayID: CGDirectDisplayID, region: CGRect) {
+        guard let entry = entry(for: displayID) else { return }
+        guard !isShowingSavePanel, !entry.state.isBusyWithOCR else {
+            entry.state.textRedactMarquee = nil
+            entry.canvas.needsDisplay = true
+            return
+        }
+        entry.canvas.commitActiveTextEditing()
+
+        let state = entry.state
+        let selectionRect = state.selectionRect
+        let target = region.standardized.intersection(selectionRect.standardized)
+        guard target.width >= 4, target.height >= 4 else {
+            state.textRedactMarquee = nil
+            entry.canvas.needsDisplay = true
+            return
+        }
+
+        let annotations = state.annotations
+        let baseImage = entry.snapshot.cgImage
+        let displaySize = entry.snapshot.displaySize
+        let imagePixelSize = CGSize(width: baseImage.width, height: baseImage.height)
+        let pixelRect = DisplayGeometry.localRectToPixelRect(
+            target,
+            displaySize: displaySize,
+            imagePixelSize: imagePixelSize
+        )
+        guard pixelRect.width > 0, pixelRect.height > 0, let cropped = baseImage.cropping(to: pixelRect) else {
+            state.textRedactMarquee = nil
+            state.textRedactRequestRect = target
+            state.statusMessage = StatusBanner(message: String(localized: "无法准备识别区域，请重试"), isError: true, retryAction: .redactText)
+            entry.canvas.needsDisplay = true
+            entry.canvas.refreshToolbarLayout()
+            return
+        }
+
+        let scaleX = imagePixelSize.width / displaySize.width
+        let scaleY = imagePixelSize.height / displaySize.height
+        let croppedDisplayRect = CGRect(
+            x: pixelRect.minX / scaleX,
+            y: pixelRect.minY / scaleY,
+            width: pixelRect.width / scaleX,
+            height: pixelRect.height / scaleY
+        )
+
+        state.textRedactRequestRect = target
+        state.textRedactMarquee = target
+        entry.canvas.needsDisplay = true
+
+        let token = startOCRProgress(displayID: displayID, entry: entry, isRedactingText: true)
+        let task = Task { @MainActor in
+            let result = await OCRService.recognizeLines(cropped) { stage in
+                Task { @MainActor in
+                    CaptureCoordinator.shared.updateOCRStage(stage, token: token, displayID: displayID)
+                }
+            }
+            self.finishRedactText(
+                result,
+                token: token,
+                displayID: displayID,
+                state: state,
+                selectionRect: selectionRect,
+                clipRect: target,
+                croppedDisplayRect: croppedDisplayRect,
+                annotations: annotations
+            )
+        }
+        activeOCRTask = task
+    }
+
+    private func startOCRProgress(displayID: CGDirectDisplayID, entry: ActiveDisplaySession, isRedactingText: Bool) -> UUID {
+        let state = entry.state
+        let token = UUID()
+        activeOCRToken = token
+        activeOCRStage = .recognizing
+        state.isRunningOCR = !isRedactingText
+        state.isRedactingText = isRedactingText
+        state.statusMessage = nil
+        entry.canvas.refreshToolbarLayout()
+
+        ocrProgressHintTask?.cancel()
+        ocrProgressHintTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, self.activeOCRToken == token else { return }
+            guard let currentEntry = self.entry(for: displayID), currentEntry.state === state else { return }
+            state.statusMessage = self.ocrProgressBanner(for: self.activeOCRStage)
+            currentEntry.canvas.refreshToolbarLayout()
+        }
+        return token
+    }
+
+    private func consumeOCRCompletion(
+        token: UUID,
+        displayID: CGDirectDisplayID,
+        state: CaptureSessionState,
+        selectionRect: CGRect,
+        annotations: [Annotation],
+        retryAction: StatusRetryAction
+    ) -> ActiveDisplaySession? {
+        ocrProgressHintTask?.cancel()
+        ocrProgressHintTask = nil
+        guard activeOCRToken == token else { return nil }
+        activeOCRToken = nil
+        activeOCRTask = nil
+        activeOCRStage = .recognizing
+        guard let currentEntry = entry(for: displayID), currentEntry.state === state else { return nil }
+        state.isRunningOCR = false
+        state.isRedactingText = false
+        if state.textRedactMarquee != nil {
+            state.textRedactMarquee = nil
+            currentEntry.canvas.needsDisplay = true
+        }
+
+        guard state.selectionRect == selectionRect, state.annotations == annotations, !state.isEditingText,
+              state.draftAnnotation == nil else {
+            state.statusMessage = StatusBanner(
+                message: String(localized: "截图已修改，请重新识别"),
+                isError: false,
+                retryAction: retryAction
+            )
+            currentEntry.canvas.refreshToolbarLayout()
+            return nil
+        }
+        return currentEntry
+    }
+
     private func finishOCR(
         _ result: OCRResult,
         token: UUID,
@@ -351,23 +479,14 @@ final class CaptureCoordinator {
         selectionRect: CGRect,
         annotations: [Annotation]
     ) {
-        ocrProgressHintTask?.cancel()
-        ocrProgressHintTask = nil
-        guard activeOCRToken == token else { return }
-        activeOCRToken = nil
-        activeOCRTask = nil
-        activeOCRStage = .recognizing
-        guard let currentEntry = entry(for: displayID), currentEntry.state === state else { return }
-        state.isRunningOCR = false
-
-        guard state.selectionRect == selectionRect, state.annotations == annotations, !state.isEditingText,
-              state.draftAnnotation == nil else {
-            state.statusMessage = StatusBanner(
-                message: String(localized: "截图已修改，请重新识别"),
-                isError: false,
-                retryAction: .ocr
-            )
-            currentEntry.canvas.refreshToolbarLayout()
+        guard let currentEntry = consumeOCRCompletion(
+            token: token,
+            displayID: displayID,
+            state: state,
+            selectionRect: selectionRect,
+            annotations: annotations,
+            retryAction: .ocr
+        ) else {
             return
         }
 
@@ -377,7 +496,21 @@ final class CaptureCoordinator {
                 try DeliveryService.copyText(text)
                 let screen = screenForDisplay(displayID)
                 cancelAll()
-                ToastHUD.show(String(localized: "已复制文字"), on: screen)
+                let showTranslate: Bool = if #available(macOS 15.0, *) {
+                    true
+                } else {
+                    AppSettings.shared.hasAIEndpointAndModel
+                }
+                ToastHUD.showOCRResult(
+                    on: screen,
+                    showTranslate: showTranslate,
+                    onEdit: {
+                        OCRResultWindowController.shared.present(text: text, initialMode: .edit, on: screen)
+                    },
+                    onTranslate: {
+                        OCRResultWindowController.shared.present(text: text, initialMode: .translate, on: screen)
+                    }
+                )
             } catch {
                 state.statusMessage = StatusBanner(
                     message: error.localizedDescription,
@@ -387,32 +520,109 @@ final class CaptureCoordinator {
                 currentEntry.canvas.refreshToolbarLayout()
             }
         case .noTextFound:
+            showOCRNoTextBanner(state: state, canvas: currentEntry.canvas, retryAction: .ocr)
+        case .cancelled:
+            clearProgressBannerIfNeeded(state: state, canvas: currentEntry.canvas)
+        case .failed(let error):
+            showOCRErrorBanner(error, state: state, canvas: currentEntry.canvas, retryAction: .ocr)
+        }
+    }
+
+    private func finishRedactText(
+        _ result: OCRLinesResult,
+        token: UUID,
+        displayID: CGDirectDisplayID,
+        state: CaptureSessionState,
+        selectionRect: CGRect,
+        clipRect: CGRect,
+        croppedDisplayRect: CGRect,
+        annotations: [Annotation]
+    ) {
+        guard let currentEntry = consumeOCRCompletion(
+            token: token,
+            displayID: displayID,
+            state: state,
+            selectionRect: selectionRect,
+            annotations: annotations,
+            retryAction: .redactText
+        ) else {
+            return
+        }
+
+        switch result {
+        case .lines(let lines):
+            let existingRedactions = state.annotations.compactMap { annotation -> CGRect? in
+                guard case let .redact(_, _, rect) = annotation.kind else { return nil }
+                return rect
+            }
+            let rects = OCRService.textRedactionRects(
+                from: lines,
+                croppedDisplayRect: croppedDisplayRect,
+                selectionRect: clipRect,
+                existingRedactions: existingRedactions
+            )
+            if rects.isEmpty {
+                state.statusMessage = StatusBanner(
+                    message: String(localized: "已定位的文字区域均已打码"),
+                    isError: false
+                )
+                currentEntry.canvas.refreshToolbarLayout()
+                return
+            }
+            let newAnnotations = rects.map {
+                Annotation(kind: .redact(
+                    style: state.selectedRedactStyle,
+                    level: state.selectedRedactLevel,
+                    rect: $0
+                ))
+            }
+            state.commitAnnotations(newAnnotations)
+            currentEntry.canvas.needsDisplay = true
+            currentEntry.canvas.refreshToolbarLayout()
+        case .noTextFound:
             state.statusMessage = StatusBanner(
-                message: String(localized: "未识别到文字，可调整选区后重试"),
+                message: String(localized: "框内未识别到文字，可重新框选后重试"),
                 isError: true,
-                retryAction: .ocr
+                retryAction: .redactText
             )
             currentEntry.canvas.refreshToolbarLayout()
         case .cancelled:
-            if state.statusMessage?.isProgress == true {
-                state.statusMessage = nil
-                currentEntry.canvas.refreshToolbarLayout()
-            }
-        case .failed(.timedOut):
-            state.statusMessage = StatusBanner(
-                message: String(localized: "文字识别超时，请重试"),
-                isError: true,
-                retryAction: .ocr
-            )
-            currentEntry.canvas.refreshToolbarLayout()
-        case .failed(.engineFailed):
-            state.statusMessage = StatusBanner(
-                message: String(localized: "系统文字识别暂不可用，请重试"),
-                isError: true,
-                retryAction: .ocr
-            )
-            currentEntry.canvas.refreshToolbarLayout()
+            clearProgressBannerIfNeeded(state: state, canvas: currentEntry.canvas)
+        case .failed(let error):
+            showOCRErrorBanner(error, state: state, canvas: currentEntry.canvas, retryAction: .redactText)
         }
+    }
+
+    private func showOCRNoTextBanner(state: CaptureSessionState, canvas: OverlayCanvasView, retryAction: StatusRetryAction) {
+        state.statusMessage = StatusBanner(
+            message: String(localized: "未识别到文字，可调整选区后重试"),
+            isError: true,
+            retryAction: retryAction
+        )
+        canvas.refreshToolbarLayout()
+    }
+
+    private func clearProgressBannerIfNeeded(state: CaptureSessionState, canvas: OverlayCanvasView) {
+        if state.statusMessage?.isProgress == true {
+            state.statusMessage = nil
+            canvas.refreshToolbarLayout()
+        }
+    }
+
+    private func showOCRErrorBanner(
+        _ error: OCRError,
+        state: CaptureSessionState,
+        canvas: OverlayCanvasView,
+        retryAction: StatusRetryAction
+    ) {
+        let message: String = switch error {
+        case .timedOut:
+            String(localized: "文字识别超时，请重试")
+        case .engineFailed:
+            String(localized: "系统文字识别暂不可用，请重试")
+        }
+        state.statusMessage = StatusBanner(message: message, isError: true, retryAction: retryAction)
+        canvas.refreshToolbarLayout()
     }
 
     private func updateOCRStage(_ stage: OCRStage, token: UUID, displayID: CGDirectDisplayID) {
@@ -449,9 +659,16 @@ final class CaptureCoordinator {
         activeOCRStage = .recognizing
         for entry in activeSessions {
             let progressVisible = entry.state.statusMessage?.isProgress == true || entry.state.statusMessage?.canCancelOCR == true
-            let wasRunning = entry.state.isRunningOCR
-            if wasRunning {
+            let wasRunning = entry.state.isBusyWithOCR
+            if entry.state.isRunningOCR {
                 entry.state.isRunningOCR = false
+            }
+            if entry.state.isRedactingText {
+                entry.state.isRedactingText = false
+            }
+            if entry.state.textRedactMarquee != nil {
+                entry.state.textRedactMarquee = nil
+                entry.canvas.needsDisplay = true
             }
             if clearProgressBanner, progressVisible {
                 entry.state.statusMessage = nil

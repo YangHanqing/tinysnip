@@ -46,6 +46,40 @@ final class AppSettings {
     var shortcut: Shortcut {
         didSet { defaults.set(try? JSONEncoder().encode(shortcut), forKey: Keys.shortcut) }
     }
+    var redactStyle: RedactStyle {
+        didSet { defaults.set(redactStyle.rawValue, forKey: Keys.redactStyle) }
+    }
+    var redactLevel: RedactLevel {
+        didSet { defaults.set(redactLevel.rawValue, forKey: Keys.redactLevel) }
+    }
+    var redactTextOnly: Bool {
+        didSet { defaults.set(redactTextOnly, forKey: Keys.redactTextOnly) }
+    }
+    var aiTranslationEndpoint: String {
+        didSet { defaults.set(aiTranslationEndpoint, forKey: Keys.aiTranslationEndpoint) }
+    }
+    var aiTranslationModel: String {
+        didSet { defaults.set(aiTranslationModel, forKey: Keys.aiTranslationModel) }
+    }
+
+    var hasAIEndpointAndModel: Bool {
+        !aiTranslationEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !aiTranslationModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (try? AITranslationService.resolvedEndpointURL(aiTranslationEndpoint)) != nil
+    }
+
+    var isLocalhostAIEndpoint: Bool {
+        guard let url = try? AITranslationService.resolvedEndpointURL(aiTranslationEndpoint),
+              let host = url.host else { return false }
+        return AITranslationService.isLocalhost(host)
+    }
+
+    var aiKeychainAccount: String {
+        if let resolved = try? AITranslationService.resolvedEndpointURL(aiTranslationEndpoint) {
+            return resolved.absoluteString
+        }
+        return aiTranslationEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -53,6 +87,11 @@ final class AppSettings {
         appearance = defaults.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
         checkForUpdates = defaults.object(forKey: Keys.checkForUpdates) as? Bool ?? true
         shortcut = defaults.data(forKey: Keys.shortcut).flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .standard
+        redactStyle = defaults.string(forKey: Keys.redactStyle).flatMap(RedactStyle.init(rawValue:)) ?? .blur
+        redactLevel = defaults.string(forKey: Keys.redactLevel).flatMap(RedactLevel.init(rawValue:)) ?? .medium
+        redactTextOnly = defaults.object(forKey: Keys.redactTextOnly) as? Bool ?? false
+        aiTranslationEndpoint = defaults.string(forKey: Keys.aiTranslationEndpoint) ?? ""
+        aiTranslationModel = defaults.string(forKey: Keys.aiTranslationModel) ?? ""
     }
 
     private enum Keys {
@@ -60,5 +99,10 @@ final class AppSettings {
         static let appearance = "appearance"
         static let shortcut = "shortcut"
         static let checkForUpdates = "checkForUpdates"
+        static let redactStyle = "redactStyle"
+        static let redactLevel = "redactLevel"
+        static let redactTextOnly = "redactTextOnly"
+        static let aiTranslationEndpoint = "aiTranslationEndpoint"
+        static let aiTranslationModel = "aiTranslationModel"
     }
 }

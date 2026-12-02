@@ -14,18 +14,147 @@ final class SettingsAndUpdateTests: XCTestCase {
         XCTAssertEqual(settings.appearance, .system)
         XCTAssertTrue(settings.checkForUpdates)
         XCTAssertEqual(settings.shortcut, .standard)
+        XCTAssertEqual(settings.redactStyle, .blur)
+        XCTAssertEqual(settings.redactLevel, .medium)
+        XCTAssertFalse(settings.redactTextOnly)
+        XCTAssertEqual(settings.aiTranslationEndpoint, "")
+        XCTAssertEqual(settings.aiTranslationModel, "")
+        XCTAssertFalse(settings.hasAIEndpointAndModel)
 
         let customShortcut = Shortcut(keyCode: UInt32(kVK_ANSI_4), modifiers: UInt32(cmdKey | shiftKey), keyLabel: "4")
         settings.showMenuBarIcon = false
         settings.appearance = .dark
         settings.checkForUpdates = false
         settings.shortcut = customShortcut
+        settings.redactStyle = .mosaic
+        settings.redactLevel = .heavy
+        settings.redactTextOnly = true
+        settings.aiTranslationEndpoint = "https://api.example.com/v1"
+        settings.aiTranslationModel = "gpt-4o-mini"
 
         let reloaded = AppSettings(defaults: defaults)
         XCTAssertFalse(reloaded.showMenuBarIcon)
         XCTAssertEqual(reloaded.appearance, .dark)
         XCTAssertFalse(reloaded.checkForUpdates)
         XCTAssertEqual(reloaded.shortcut, customShortcut)
+        XCTAssertEqual(reloaded.redactStyle, .mosaic)
+        XCTAssertEqual(reloaded.redactLevel, .heavy)
+        XCTAssertTrue(reloaded.redactTextOnly)
+        XCTAssertEqual(reloaded.aiTranslationEndpoint, "https://api.example.com/v1")
+        XCTAssertEqual(reloaded.aiTranslationModel, "gpt-4o-mini")
+        XCTAssertTrue(reloaded.hasAIEndpointAndModel)
+        XCTAssertEqual(reloaded.aiKeychainAccount, "https://api.example.com/v1/chat/completions")
+    }
+
+    func testSessionRedactPreferencesPersistAcrossSessions() {
+        let suite = "cn.hqyang.TinySnip.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = AppSettings(defaults: defaults)
+        let session1 = CaptureSessionState(
+            redactStyle: settings.redactStyle,
+            redactLevel: settings.redactLevel,
+            redactTextOnly: settings.redactTextOnly,
+            onRedactPreferenceChanged: { style, level in
+                settings.redactStyle = style
+                settings.redactLevel = level
+            },
+            onRedactTextOnlyChanged: { settings.redactTextOnly = $0 }
+        )
+        XCTAssertEqual(session1.selectedRedactStyle, .blur)
+        XCTAssertEqual(session1.selectedRedactLevel, .medium)
+        XCTAssertFalse(session1.redactTextOnly)
+
+        session1.selectedRedactStyle = .mosaic
+        session1.selectedRedactLevel = .heavy
+        session1.redactTextOnly = true
+
+        let reloadedSettings = AppSettings(defaults: defaults)
+        let session2 = CaptureSessionState(
+            redactStyle: reloadedSettings.redactStyle,
+            redactLevel: reloadedSettings.redactLevel,
+            redactTextOnly: reloadedSettings.redactTextOnly,
+            onRedactPreferenceChanged: { style, level in
+                reloadedSettings.redactStyle = style
+                reloadedSettings.redactLevel = level
+            },
+            onRedactTextOnlyChanged: { reloadedSettings.redactTextOnly = $0 }
+        )
+        XCTAssertEqual(session2.selectedRedactStyle, .mosaic)
+        XCTAssertEqual(session2.selectedRedactLevel, .heavy)
+        XCTAssertTrue(session2.redactTextOnly)
+
+        session2.selectedRedactLevel = .light
+        XCTAssertEqual(AppSettings(defaults: defaults).redactLevel, .light)
+    }
+
+    func testRedactLevelAppliesToTheCurrentOperationNotOnlyFutureOnes() {
+        let session = CaptureSessionState()
+        let older = Annotation(kind: .redact(
+            style: .mosaic,
+            level: .light,
+            rect: CGRect(x: 10, y: 10, width: 40, height: 24)
+        ))
+        let justMade = Annotation(kind: .redact(
+            style: .mosaic,
+            level: .medium,
+            rect: CGRect(x: 80, y: 30, width: 50, height: 24)
+        ))
+        session.commitAnnotation(older)
+        session.commitAnnotation(justMade)
+
+        session.selectedRedactLevel = .heavy
+        XCTAssertTrue(session.applySelectedRedactLevelToLiveTargets())
+        XCTAssertEqual(redactLevel(of: session.annotations[0]), .light)
+        XCTAssertEqual(redactLevel(of: session.annotations[1]), .heavy)
+
+        // Repeating the same level must not push another undo snapshot.
+        XCTAssertFalse(session.applySelectedRedactLevelToLiveTargets())
+        XCTAssertTrue(session.undo())
+        XCTAssertEqual(redactLevel(of: session.annotations[1]), .medium)
+        XCTAssertEqual(session.selectedRedactLevel, .heavy)
+
+        // The mosaic just operated on still follows the picker after undo.
+        XCTAssertTrue(session.applySelectedRedactLevelToLiveTargets())
+        XCTAssertEqual(redactLevel(of: session.annotations[1]), .heavy)
+
+        session.noteAnnotationFocused(older.id)
+        XCTAssertEqual(session.selectedRedactLevel, .light)
+        session.selectedRedactLevel = .heavy
+        XCTAssertTrue(session.applySelectedRedactLevelToLiveTargets())
+        XCTAssertEqual(redactLevel(of: session.annotations[0]), .heavy)
+        XCTAssertEqual(redactLevel(of: session.annotations[1]), .heavy)
+
+        let batch = [
+            Annotation(kind: .redact(style: .blur, level: .heavy, rect: CGRect(x: 12, y: 80, width: 36, height: 16))),
+            Annotation(kind: .redact(style: .blur, level: .heavy, rect: CGRect(x: 60, y: 80, width: 36, height: 16)))
+        ]
+        session.commitAnnotations(batch)
+        session.selectedRedactLevel = .light
+        XCTAssertTrue(session.applySelectedRedactLevelToLiveTargets())
+        XCTAssertEqual(redactLevel(of: session.annotations[0]), .heavy)
+        XCTAssertEqual(redactLevel(of: session.annotations[1]), .heavy)
+        XCTAssertEqual(redactLevel(of: session.annotations[2]), .light)
+        XCTAssertEqual(redactLevel(of: session.annotations[3]), .light)
+
+        session.commitAnnotation(Annotation(kind: .text(
+            origin: CGPoint(x: 20, y: 120),
+            text: "note",
+            color: .red,
+            fontSize: 18
+        )))
+        session.selectedRedactLevel = .medium
+        XCTAssertTrue(session.applySelectedRedactLevelToLiveTargets())
+        XCTAssertEqual(redactLevel(of: session.annotations[0]), .heavy)
+        XCTAssertEqual(redactLevel(of: session.annotations[1]), .heavy)
+        XCTAssertEqual(redactLevel(of: session.annotations[2]), .medium)
+        XCTAssertEqual(redactLevel(of: session.annotations[3]), .medium)
+    }
+
+    private func redactLevel(of annotation: Annotation) -> RedactLevel? {
+        guard case let .redact(_, level, _) = annotation.kind else { return nil }
+        return level
     }
 
     func testUpdateCheckerVersionParsingAndReleaseValidation() throws {

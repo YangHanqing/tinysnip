@@ -183,6 +183,69 @@ final class OCRAndDeliveryTests: XCTestCase {
         XCTAssertNotEqual(pasteboard, NSPasteboard.general)
     }
 
+    func testOCRRecognizeLinesAndTextRedactionRects() async throws {
+        let image = renderTextImage(lines: [
+            "Secret Token 1234",
+            "Public Line Below"
+        ])
+        let linesResult = await OCRService.recognizeLines(image)
+        guard case .lines(let lines) = linesResult else {
+            return XCTFail("Expected recognized lines, got \(linesResult)")
+        }
+        XCTAssertGreaterThanOrEqual(lines.count, 2)
+
+        let selection = CGRect(x: 100, y: 50, width: 460, height: 170)
+        let rects = OCRService.textRedactionRects(
+            from: lines,
+            croppedDisplayRect: selection,
+            selectionRect: selection
+        )
+        XCTAssertGreaterThanOrEqual(rects.count, 2)
+        for rect in rects {
+            XCTAssertTrue(selection.contains(rect), "Redaction rect \(rect) should stay inside selection \(selection)")
+        }
+        // Top line in Vision has larger y, which must map to smaller minY in flipped display coordinates.
+        XCTAssertLessThan(rects[0].minY, rects[1].minY)
+
+        // Existing redactions covering the detected areas should be skipped to avoid duplicates.
+        let deduplicated = OCRService.textRedactionRects(
+            from: lines,
+            croppedDisplayRect: selection,
+            selectionRect: selection,
+            existingRedactions: rects
+        )
+        XCTAssertTrue(deduplicated.isEmpty)
+
+        // Batch commit creates a single undo snapshot while allowing per-box inspection.
+        let session = CaptureSessionState()
+        session.enterEditing(with: selection)
+        session.commitAnnotations(rects.map { Annotation(kind: .redact(style: .blur, level: .heavy, rect: $0)) })
+        XCTAssertEqual(session.annotations.count, rects.count)
+        XCTAssertTrue(session.undo())
+        XCTAssertTrue(session.annotations.isEmpty)
+    }
+
+    func testTextRedactionRectsCoordinateMappingAndColumnSeparation() {
+        let cropped = CGRect(x: 50, y: 40, width: 400, height: 200)
+        // Vision bottom-left origin: top row y=0.75..0.85, two close fragments on left and one distant column on right.
+        let lines = [
+            OCRService.RecognizedLine(text: "Hello", boundingBox: CGRect(x: 0.05, y: 0.75, width: 0.12, height: 0.10)),
+            OCRService.RecognizedLine(text: "World", boundingBox: CGRect(x: 0.18, y: 0.75, width: 0.12, height: 0.10)),
+            OCRService.RecognizedLine(text: "Column2", boundingBox: CGRect(x: 0.65, y: 0.75, width: 0.20, height: 0.10))
+        ]
+        let rects = OCRService.textRedactionRects(
+            from: lines,
+            croppedDisplayRect: cropped,
+            selectionRect: cropped
+        )
+        // "Hello" and "World" should merge into one box; "Column2" remains separate.
+        XCTAssertEqual(rects.count, 2)
+        // Flipped y: (1 - 0.85) * 200 + 40 = 70 (minus vertical pad).
+        XCTAssertLessThan(rects[0].minY, 72)
+        XCTAssertGreaterThan(rects[0].maxY, 88)
+        XCTAssertLessThan(rects[0].maxX, rects[1].minX)
+    }
+
     // MARK: - Helpers
 
     private func recognizedText(in image: CGImage) async throws -> String {

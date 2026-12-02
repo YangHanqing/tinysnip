@@ -28,6 +28,8 @@ struct OverlayToolbarView: View {
         }
         .onChange(of: session.activeTool) { onLayoutChange() }
         .onChange(of: session.statusMessage) { onLayoutChange() }
+        .onChange(of: session.redactTextOnly) { onLayoutChange() }
+        .onChange(of: session.isRedactingText) { onLayoutChange() }
     }
 
     private var mainBarView: some View {
@@ -106,6 +108,7 @@ struct OverlayToolbarView: View {
                 isLoading: session.isRunningOCR,
                 action: onCopyText
             )
+            .disabled(session.isBusyWithOCR)
 
             actionIconButton(systemImage: "square.and.arrow.down", help: "导出带标注的 PNG 文件", action: onSavePNG)
 
@@ -160,6 +163,10 @@ struct OverlayToolbarView: View {
                     barDivider
                     colorPicker
                 case .redact:
+                    redactTextOnlyToggle
+                    barDivider
+                    redactLevelPicker
+                    barDivider
                     ForEach(RedactStyle.allCases) { style in
                         modePill(title: style.title, systemImage: style.systemImage, selected: session.selectedRedactStyle == style) {
                             session.selectedRedactStyle = style
@@ -167,6 +174,7 @@ struct OverlayToolbarView: View {
                     }
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 10))
@@ -235,7 +243,7 @@ struct OverlayToolbarView: View {
             ForEach(CaptureSessionState.fontSizePresets, id: \.self) { size in
                 let label: LocalizedStringKey = size < 17 ? "小" : (size < 21 ? "中" : "大")
                 let isSelected = abs(session.selectedFontSize - size) < 0.5
-                Button {
+                compactTextOptionButton(isSelected: isSelected) {
                     session.selectedFontSize = size
                     if let editingID = session.editingTextAnnotationID,
                        let idx = session.annotations.firstIndex(where: { $0.id == editingID }),
@@ -245,15 +253,64 @@ struct OverlayToolbarView: View {
                     }
                 } label: {
                     Text(label)
-                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? accent : .primary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(isSelected ? accent.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
                 }
-                .buttonStyle(.plain)
             }
         }
+    }
+
+    private var redactLevelPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(RedactLevel.allCases) { level in
+                let isSelected = session.selectedRedactLevel == level
+                compactTextOptionButton(isSelected: isSelected) {
+                    session.selectedRedactLevel = level
+                    guard !session.isRedactingText else { return }
+                    if session.applySelectedRedactLevelToLiveTargets() {
+                        onContentMutated()
+                    }
+                } label: {
+                    Text(level.title)
+                }
+                .help(String(localized: "虚化等级：\(level.title)"))
+            }
+        }
+    }
+
+    private var redactTextOnlyToggle: some View {
+        HStack(spacing: 6) {
+            Toggle(isOn: $session.redactTextOnly) {
+                Text("仅虚化文字")
+            }
+            .toggleStyle(.checkbox)
+            .controlSize(.small)
+            .font(.system(size: 12, weight: .medium))
+            .tint(accent)
+            .fixedSize()
+            if session.isRedactingText {
+                ProgressView()
+                    .controlSize(.mini)
+            }
+        }
+        .disabled(session.isBusyWithOCR)
+        .opacity(session.isBusyWithOCR ? 0.6 : 1)
+        .help("框选后只打码框内文字，不覆盖整个区域")
+        .accessibilityLabel("仅虚化文字")
+    }
+
+    private func compactTextOptionButton<Label: View>(
+        isSelected: Bool,
+        action: @escaping () -> Void,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        Button(action: action) {
+            label()
+                .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? accent : .primary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(isSelected ? accent.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
     }
 
     private var colorPicker: some View {

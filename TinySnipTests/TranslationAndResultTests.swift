@@ -1,0 +1,318 @@
+import Foundation
+import os
+import XCTest
+@testable import TinySnip
+
+final class TranslationAndResultTests: XCTestCase {
+    override func tearDown() {
+        MockURLProtocol.reset()
+        super.tearDown()
+    }
+
+    @MainActor
+    func testEditingSourceInvalidatesCopyableTranslation() throws {
+        guard OCRResultViewModel.supportsSystemTranslation else {
+            throw XCTSkip("Requires System Translation")
+        }
+        let model = OCRResultViewModel()
+        model.prepare(text: "Original source", initialMode: .edit)
+        model.sourceLanguage = "en"
+        model.targetLanguage = "en"
+        model.switchMode(to: .translate)
+        XCTAssertTrue(model.canCopyActiveTranslation)
+
+        model.sourceText = "Revised source"
+        XCTAssertFalse(model.canCopyActiveTranslation)
+        XCTAssertTrue(model.activeTranslatedText.isEmpty)
+
+        model.translate()
+        XCTAssertEqual(model.activeTranslatedText, "Revised source")
+    }
+
+    // MARK: - LanguageTools
+
+    func testLanguageNormalizationAndEquality() {
+        XCTAssertEqual(LanguageTools.normalized("en-US"), "en")
+        XCTAssertEqual(LanguageTools.normalized("en-GB"), "en")
+        XCTAssertEqual(LanguageTools.normalized("zh-CN"), "zh-Hans")
+        XCTAssertEqual(LanguageTools.normalized("zh-TW"), "zh-Hant")
+        XCTAssertEqual(LanguageTools.normalized("zh-Hant-HK"), "zh-Hant")
+
+        XCTAssertTrue(LanguageTools.sameLanguage("en-US", "en-GB"))
+        XCTAssertTrue(LanguageTools.sameLanguage("zh-CN", "zh-Hans"))
+        XCTAssertFalse(LanguageTools.sameLanguage("zh-Hans", "zh-Hant"))
+        XCTAssertFalse(LanguageTools.sameLanguage("en", "ja"))
+    }
+
+    func testDetectLanguageCoversProseJapaneseAndShortSymbols() {
+        XCTAssertEqual(LanguageTools.detectLanguage(of: "你好，这是一段用于测试本地识别与翻译的简体中文文本。"), "zh-Hans")
+        XCTAssertEqual(LanguageTools.detectLanguage(of: "This is a standard English paragraph from a technical document."), "en")
+        XCTAssertEqual(LanguageTools.detectLanguage(of: "これはテスト用の日本語テキストです。"), "ja")
+        // Short text with symbols must still produce a sensible source language rather than nil.
+        XCTAssertEqual(LanguageTools.detectLanguage(of: "Error: ENOENT (line 42)"), "en")
+        XCTAssertEqual(LanguageTools.detectLanguage(of: "确定 [⌘↩]"), "zh-Hans")
+    }
+
+    func testDefaultTargetSelection() {
+        XCTAssertEqual(LanguageTools.defaultTarget(forSource: "zh-Hans", preferred: ["zh-Hans-CN"]), "en")
+        XCTAssertEqual(LanguageTools.defaultTarget(forSource: "en", preferred: ["zh-Hans-CN"]), "zh-Hans")
+        XCTAssertEqual(LanguageTools.defaultTarget(forSource: "ja", preferred: ["zh-Hans-CN"]), "zh-Hans")
+        XCTAssertEqual(LanguageTools.defaultTarget(forSource: "en", preferred: ["en-US"]), "zh-Hans")
+        XCTAssertEqual(LanguageTools.defaultTarget(forSource: "ja", preferred: ["en-US"]), "en")
+    }
+
+    func testMergeWrappedLinesPreservesParagraphsListsAndTerminalPunctuation() {
+        let englishWrapped = """
+        This is a long sentence that was
+        wrapped across two visual lines
+        by the UI layout.
+
+        Second paragraph starts here.
+        Next sentence after period.
+        - First bullet item
+        - Second bullet item
+        1. Numbered step
+        """
+        let merged = LanguageTools.mergeWrappedLines(englishWrapped)
+        XCTAssertEqual(
+            merged,
+            """
+            This is a long sentence that was wrapped across two visual lines by the UI layout.
+
+            Second paragraph starts here.
+            Next sentence after period.
+            - First bullet item
+            - Second bullet item
+            1. Numbered step
+            """
+        )
+
+        let chineseWrapped = "这是一段被界面宽度\n自动折行的中文内容。\n下一行保持独立。"
+        XCTAssertEqual(
+            LanguageTools.mergeWrappedLines(chineseWrapped),
+            "这是一段被界面宽度自动折行的中文内容。\n下一行保持独立。"
+        )
+    }
+
+    // MARK: - AITranslationService
+
+    func testResolvedEndpointURLValidationAndNormalization() throws {
+        XCTAssertEqual(
+            try AITranslationService.resolvedEndpointURL("https://api.openai.com").absoluteString,
+            "https://api.openai.com/v1/chat/completions"
+        )
+        XCTAssertEqual(
+            try AITranslationService.resolvedEndpointURL("https://api.openai.com/v1/").absoluteString,
+            "https://api.openai.com/v1/chat/completions"
+        )
+        XCTAssertEqual(
+            try AITranslationService.resolvedEndpointURL("https://api.deepseek.com/chat/completions").absoluteString,
+            "https://api.deepseek.com/chat/completions"
+        )
+        XCTAssertEqual(
+            try AITranslationService.resolvedEndpointURL("http://localhost:11434/v1").absoluteString,
+            "http://localhost:11434/v1/chat/completions"
+        )
+        XCTAssertEqual(
+            try AITranslationService.resolvedEndpointURL("http://127.0.0.1:8080/v1/chat/completions").absoluteString,
+            "http://127.0.0.1:8080/v1/chat/completions"
+        )
+
+        XCTAssertThrowsError(try AITranslationService.resolvedEndpointURL("http://api.example.com/v1/chat/completions")) { error in
+            XCTAssertEqual(error as? AITranslationError, .invalidEndpoint)
+        }
+        XCTAssertThrowsError(try AITranslationService.resolvedEndpointURL("https://user:pass@api.example.com/v1")) { error in
+            XCTAssertEqual(error as? AITranslationError, .invalidEndpoint)
+        }
+        XCTAssertThrowsError(try AITranslationService.resolvedEndpointURL("https://api.example.com/v1?foo=bar")) { error in
+            XCTAssertEqual(error as? AITranslationError, .invalidEndpoint)
+        }
+        XCTAssertThrowsError(try AITranslationService.resolvedEndpointURL("https://api.example.com/v1\nHeader: bad")) { error in
+            XCTAssertEqual(error as? AITranslationError, .invalidEndpoint)
+        }
+    }
+
+    func testBuildRequestValidationAndPayload() throws {
+        let config = AITranslationConfig(endpoint: "https://api.example.com/v1", model: "gpt-4o-mini")
+        XCTAssertThrowsError(
+            try AITranslationService.buildRequest(text: "Hello", source: "en", target: "zh-Hans", config: config, apiKey: "", stream: true)
+        ) { error in
+            XCTAssertEqual(error as? AITranslationError, .missingConfiguration)
+        }
+
+        // Localhost allows empty API key.
+        let localConfig = AITranslationConfig(endpoint: "http://localhost:11434", model: "qwen2.5")
+        let localReq = try AITranslationService.buildRequest(text: "Hello", source: "en", target: "zh-Hans", config: localConfig, apiKey: "", stream: true)
+        XCTAssertEqual(localReq.url?.absoluteString, "http://localhost:11434/v1/chat/completions")
+        XCTAssertNil(localReq.value(forHTTPHeaderField: "Authorization"))
+
+        let remoteReq = try AITranslationService.buildRequest(text: "Hello", source: "en", target: "zh-Hans", config: config, apiKey: "sk-secret", stream: true)
+        XCTAssertEqual(remoteReq.value(forHTTPHeaderField: "Authorization"), "Bearer sk-secret")
+        let body = try XCTUnwrap(remoteReq.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json["model"] as? String, "gpt-4o-mini")
+        XCTAssertEqual(json["stream"] as? Bool, true)
+    }
+
+    func testStreamingSSEParsesDeltasAndStripsThinkBlock() async throws {
+        let sse = """
+        data: {"choices":[{"delta":{"content":"<think>reasoning "}}]}
+
+        data: {"choices":[{"delta":{"content":"steps</think>你好"}}]}
+
+        data: {"choices":[{"delta":{"content":"，世界！"},"finish_reason":"stop"}]}
+
+        data: [DONE]
+
+        """
+        let session = makeMockSession { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!
+            return (response, Data(sse.utf8))
+        }
+
+        let partials = OSAllocatedUnfairLock(initialState: [String]())
+        let result = try await AITranslationService.translate(
+            text: "Hello, world!",
+            source: "en",
+            target: "zh-Hans",
+            config: AITranslationConfig(endpoint: "https://api.example.com/v1", model: "deepseek-r1"),
+            apiKey: "sk-test",
+            session: session
+        ) { partial in
+            partials.withLock { $0.append(partial) }
+        }
+
+        XCTAssertEqual(result, "你好，世界！")
+        let emitted = partials.withLock { $0 }
+        XCTAssertFalse(emitted.contains { $0.contains("<think>") })
+        XCTAssertEqual(emitted.last, "你好，世界！")
+    }
+
+    func testNonStreamingJSONFallbackWhenServerIgnoresStreamFlag() async throws {
+        let payload = """
+        {
+          "choices": [
+            {
+              "message": { "content": "你好，世界！" },
+              "finish_reason": "stop"
+            }
+          ]
+        }
+        """
+        let session = makeMockSession { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            return (response, Data(payload.utf8))
+        }
+
+        let result = try await AITranslationService.translate(
+            text: "Hello, world!",
+            source: "en",
+            target: "zh-Hans",
+            config: AITranslationConfig(endpoint: "https://api.example.com/v1", model: "gpt-4o-mini"),
+            apiKey: "sk-test",
+            session: session
+        )
+        XCTAssertEqual(result, "你好，世界！")
+    }
+
+    func testHTTPErrorMappingMasksAPIKey() async {
+        let secret = "sk-very-secret-token-123"
+        let errorPayload = """
+        {
+          "error": {
+            "message": "Invalid API key provided: sk-very-secret-token-123"
+          }
+        }
+        """
+        let session = makeMockSession { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!
+            return (response, Data(errorPayload.utf8))
+        }
+
+        do {
+            _ = try await AITranslationService.translate(
+                text: "Hello",
+                source: "en",
+                target: "zh-Hans",
+                config: AITranslationConfig(endpoint: "https://api.example.com/v1", model: "gpt-4o-mini"),
+                apiKey: secret,
+                session: session
+            )
+            XCTFail("Expected HTTP 401 error")
+        } catch let error as AITranslationError {
+            guard case .http(let code, let detail) = error else {
+                return XCTFail("Unexpected error case: \(error)")
+            }
+            XCTAssertEqual(code, 401)
+            XCTAssertNotNil(detail)
+            XCTAssertFalse(detail?.contains(secret) ?? true)
+            XCTAssertTrue(detail?.contains("••••") ?? false)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testConnectionTestProbeSuccess() async throws {
+        let payload = """
+        {
+          "choices": [
+            {
+              "message": { "content": "你好" },
+              "finish_reason": "stop"
+            }
+          ]
+        }
+        """
+        let session = makeMockSession { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(payload.utf8))
+        }
+
+        try await AITranslationService.testConnection(
+            config: AITranslationConfig(endpoint: "https://api.example.com/v1", model: "gpt-4o-mini"),
+            apiKey: "sk-test",
+            session: session
+        )
+    }
+
+    // MARK: - Helpers
+
+    private func makeMockSession(handler: @escaping @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)) -> URLSession {
+        MockURLProtocol.setHandler(handler)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        return URLSession(configuration: config)
+    }
+}
+
+private final class MockURLProtocol: URLProtocol, @unchecked Sendable {
+    private static let handlerLock = OSAllocatedUnfairLock<(@Sendable (URLRequest) throws -> (HTTPURLResponse, Data))?>(initialState: nil)
+
+    static func setHandler(_ handler: @escaping @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)) {
+        handlerLock.withLock { $0 = handler }
+    }
+
+    static func reset() {
+        handlerLock.withLock { $0 = nil }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handlerLock.withLock({ $0 }) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}

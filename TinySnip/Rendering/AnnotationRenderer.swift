@@ -22,8 +22,8 @@ enum AnnotationRenderer {
     ) {
         // Render redactions first so vector/text annotations drawn on top stay legible.
         for annotation in annotations {
-            if case let .redact(style, rect) = annotation.kind {
-                drawRedaction(style: style, rect: rect, in: context, displaySize: displaySize, effectCache: effectCache)
+            if case let .redact(style, level, rect) = annotation.kind {
+                drawRedaction(style: style, level: level, rect: rect, in: context, displaySize: displaySize, effectCache: effectCache)
             }
         }
         for annotation in annotations {
@@ -114,6 +114,7 @@ enum AnnotationRenderer {
 
     private static func drawRedaction(
         style: RedactStyle,
+        level: RedactLevel,
         rect: CGRect,
         in context: CGContext,
         displaySize: CGSize,
@@ -123,7 +124,7 @@ enum AnnotationRenderer {
         guard normalized.width >= 1, normalized.height >= 1 else { return }
         context.saveGState()
         context.clip(to: normalized)
-        if let effectImage = effectCache?.image(for: style) {
+        if let effectImage = effectCache?.image(for: style, level: level) {
             drawCGImage(effectImage, in: CGRect(origin: .zero, size: displaySize), flippedContext: context)
         } else {
             context.setFillColor(NSColor.windowBackgroundColor.withAlphaComponent(0.75).cgColor)

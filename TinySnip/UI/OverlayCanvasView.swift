@@ -2,12 +2,29 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
+enum OverlayCanvasCursor: Equatable {
+    case arrow
+    case crosshair
+    case iBeam
+    case openHand
+
+    var nsCursor: NSCursor {
+        switch self {
+        case .arrow: .arrow
+        case .crosshair: .crosshair
+        case .iBeam: .iBeam
+        case .openHand: .openHand
+        }
+    }
+}
+
 struct OverlayCanvasActions {
     let onHoverEnteredDisplay: (CGDirectDisplayID) -> Void
     let onSelectionLocked: (CGDirectDisplayID) -> Void
     let onCopyImage: (CGDirectDisplayID) -> Void
     let onSavePNG: (CGDirectDisplayID) -> Void
     let onCopyOCRText: (CGDirectDisplayID) -> Void
+    let onRedactText: (CGDirectDisplayID, CGRect) -> Void
     let onCancelOCR: (CGDirectDisplayID) -> Void
     let onSessionContentMutated: (CGDirectDisplayID) -> Void
     let onCancel: () -> Void
@@ -102,11 +119,16 @@ final class OverlayCanvasView: NSView {
             onContentMutated: { [weak self] in
                 guard let self else { return }
                 self.noteSessionContentMutated()
+                self.needsDisplay = true
             },
             onRetryAction: { [weak self] retry in
                 guard let self else { return }
                 switch retry {
                 case .ocr: self.actions.onCopyOCRText(self.snapshot.displayID)
+                case .redactText:
+                    if let rect = self.session.textRedactRequestRect {
+                        self.actions.onRedactText(self.snapshot.displayID, rect)
+                    }
                 case .copyImage: self.actions.onCopyImage(self.snapshot.displayID)
                 case .savePNG: self.actions.onSavePNG(self.snapshot.displayID)
                 }
@@ -124,7 +146,7 @@ final class OverlayCanvasView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -143,6 +165,8 @@ final class OverlayCanvasView: NSView {
         guard let toolbarHost else { return }
         guard session.phase == .editing else {
             toolbarHost.isHidden = true
+            window?.invalidateCursorRects(for: self)
+            refreshCursorForCurrentMouse()
             return
         }
         toolbarHost.isHidden = false
@@ -170,6 +194,8 @@ final class OverlayCanvasView: NSView {
             containerSize: size
         )
         toolbarHost.frame = CGRect(origin: finalPlacement.origin, size: size)
+        window?.invalidateCursorRects(for: self)
+        refreshCursorForCurrentMouse()
     }
 
     // MARK: - Drawing
@@ -221,19 +247,31 @@ final class OverlayCanvasView: NSView {
                 effectCache: effectCache
             )
 
-            // Selected annotation highlight outline
-            if let selectedID = session.selectedAnnotationID,
-               selectedID != activeTextID,
-               let selected = session.annotations.first(where: { $0.id == selectedID }) {
-                let box = selected.boundingRect()
+            // Selected annotation, plus every box from the redact operation the level picker edits.
+            var highlightIDs = Set<UUID>()
+            if let selectedID = session.selectedAnnotationID, selectedID != activeTextID {
+                highlightIDs.insert(selectedID)
+            }
+            if session.activeTool == .redact {
+                highlightIDs.formUnion(session.liveRedactTargetIDs)
+            }
+            if !highlightIDs.isEmpty {
                 context.saveGState()
                 context.setStrokeColor(accentColor.cgColor)
                 context.setLineWidth(1.5)
                 context.setLineDash(phase: 0, lengths: [5, 4])
-                context.stroke(box)
+                for annotation in session.annotations where highlightIDs.contains(annotation.id) {
+                    context.stroke(annotation.boundingRect())
+                }
                 context.restoreGState()
             }
             context.restoreGState()
+        }
+
+        if session.phase == .editing,
+           let marquee = session.textRedactMarquee?.standardized.intersection(session.selectionRect.standardized),
+           marquee.width >= 1, marquee.height >= 1 {
+            drawTextRedactMarquee(marquee, in: context)
         }
 
         // 5. Borders, handles, and HUD hints
@@ -248,6 +286,15 @@ final class OverlayCanvasView: NSView {
             drawResizeHandles(around: session.selectionRect, in: context)
             drawDimensionBadge(for: session.selectionRect, in: context)
         }
+    }
+
+    private func drawTextRedactMarquee(_ rect: CGRect, in context: CGContext) {
+        context.saveGState()
+        context.setStrokeColor(accentColor.cgColor)
+        context.setLineWidth(1.5)
+        context.setLineDash(phase: 0, lengths: [5, 4])
+        context.stroke(rect)
+        context.restoreGState()
     }
 
     private func drawSelectionBorder(_ rect: CGRect, color: NSColor, lineWidth: CGFloat, in context: CGContext) {
@@ -265,7 +312,7 @@ final class OverlayCanvasView: NSView {
         let radius: CGFloat = 4.5
         context.saveGState()
         for handle in HandlePosition.allCases {
-            let p = point(for: handle, in: rect)
+            let p = Self.point(for: handle, in: rect)
             let circle = CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2)
             context.setFillColor(NSColor.white.cgColor)
             context.fillEllipse(in: circle)
@@ -334,15 +381,74 @@ final class OverlayCanvasView: NSView {
 
     // MARK: - Mouse & Cursor
 
-    override func mouseMoved(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        switch session.phase {
-        case .selecting:
-            updateHover(at: point)
-            NSCursor.crosshair.set()
-        case .editing:
-            updateCursor(at: point)
+    static func resolveCursor(
+        phase: CapturePhase,
+        activeTool: AnnotationTool?,
+        selectionRect: CGRect,
+        toolbarFrame: CGRect?,
+        activeTextFrame: CGRect?,
+        point: CGPoint
+    ) -> OverlayCanvasCursor {
+        if phase == .selecting {
+            return .crosshair
         }
+        if let toolbarFrame, toolbarFrame.contains(point) {
+            return .arrow
+        }
+        if let activeTextFrame, activeTextFrame.contains(point) {
+            return .iBeam
+        }
+        if handleHitTest(at: point, in: selectionRect) != nil {
+            return .crosshair
+        }
+        guard selectionRect.contains(point) else {
+            return .arrow
+        }
+        if let activeTool {
+            switch activeTool {
+            case .text: return .iBeam
+            case .arrow, .shape, .brush, .redact: return .crosshair
+            }
+        }
+        return .openHand
+    }
+
+    func refreshCursorForCurrentMouse() {
+        guard let window, !window.ignoresMouseEvents else { return }
+        let localPoint = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard bounds.contains(localPoint) else { return }
+        updateCursor(at: localPoint)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard window?.ignoresMouseEvents != true else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if session.phase == .selecting {
+            updateHover(at: point)
+        }
+        updateCursor(at: point)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard window?.ignoresMouseEvents != true else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        updateCursor(at: point)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        guard window?.ignoresMouseEvents != true else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if bounds.contains(point) {
+            updateCursor(at: point)
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        guard window?.ignoresMouseEvents != true else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        updateCursor(at: point)
     }
 
     private func updateHover(at point: CGPoint) {
@@ -355,22 +461,26 @@ final class OverlayCanvasView: NSView {
     }
 
     private func updateCursor(at point: CGPoint) {
-        if handleHitTest(at: point) != nil {
-            NSCursor.crosshair.set()
-            return
-        }
-        if let tool = session.activeTool {
-            switch tool {
-            case .text: NSCursor.iBeam.set()
-            case .arrow, .shape, .brush, .redact: NSCursor.crosshair.set()
+        if let dragMode {
+            switch dragMode {
+            case .selectingRegion, .resizingSelection, .pendingDraw, .drawing:
+                OverlayCanvasCursor.crosshair.nsCursor.set()
+            case .movingSelection, .movingAnnotation:
+                OverlayCanvasCursor.openHand.nsCursor.set()
             }
             return
         }
-        if session.topAnnotation(at: point) != nil || session.selectionRect.contains(point) {
-            NSCursor.openHand.set()
-        } else {
-            NSCursor.arrow.set()
-        }
+
+        let toolbarFrame = (toolbarHost?.isHidden == false) ? toolbarHost.frame : nil
+        let cursor = Self.resolveCursor(
+            phase: session.phase,
+            activeTool: session.activeTool,
+            selectionRect: session.selectionRect,
+            toolbarFrame: toolbarFrame,
+            activeTextFrame: activeTextView?.frame,
+            point: point
+        )
+        cursor.nsCursor.set()
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -419,7 +529,7 @@ final class OverlayCanvasView: NSView {
                     beginEditingTextAnnotation(hit)
                     return
                 }
-                session.selectedAnnotationID = hit.id
+                session.noteAnnotationFocused(hit.id)
                 dragMode = .movingAnnotation(id: hit.id, lastPoint: point, snapshotPushed: false)
                 needsDisplay = true
                 return
@@ -505,7 +615,10 @@ final class OverlayCanvasView: NSView {
     override func mouseUp(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let shift = event.modifierFlags.contains(.shift)
-        defer { dragMode = nil }
+        defer {
+            dragMode = nil
+            updateCursor(at: point)
+        }
         guard let mode = dragMode else { return }
 
         switch mode {
@@ -550,7 +663,7 @@ final class OverlayCanvasView: NSView {
                     beginEditingTextAnnotation(hit)
                     return
                 }
-                session.selectedAnnotationID = hitAnnotationID
+                session.noteAnnotationFocused(hitAnnotationID)
             } else {
                 session.selectedAnnotationID = nil
             }
@@ -559,8 +672,18 @@ final class OverlayCanvasView: NSView {
 
         case let .drawing(tool, start, points):
             updateDraft(tool: tool, start: start, current: point, points: points, square: shift)
-            if let finished = session.draftAnnotation {
+            if tool == .redact, session.redactTextOnly {
                 session.draftAnnotation = nil
+                let rect = session.textRedactMarquee?.standardized.intersection(session.selectionRect.standardized) ?? .zero
+                if rect.width >= 4, rect.height >= 4, !session.isBusyWithOCR {
+                    session.textRedactMarquee = rect
+                    actions.onRedactText(snapshot.displayID, rect)
+                } else {
+                    session.textRedactMarquee = nil
+                }
+            } else if let finished = session.draftAnnotation {
+                session.draftAnnotation = nil
+                session.textRedactMarquee = nil
                 if isMeaningfulAnnotation(finished) {
                     session.commitAnnotation(finished)
                     noteSessionContentMutated()
@@ -578,7 +701,7 @@ final class OverlayCanvasView: NSView {
         }
         let point = convert(event.locationInWindow, from: nil)
         guard let hit = session.topAnnotation(at: point) else { return }
-        session.selectedAnnotationID = hit.id
+        session.noteAnnotationFocused(hit.id)
         needsDisplay = true
 
         let menu = NSMenu()
@@ -666,7 +789,7 @@ final class OverlayCanvasView: NSView {
         activeTextIsNew = true
         activeTextOriginalText = ""
         session.editingTextAnnotationID = annotation.id
-        session.selectedAnnotationID = annotation.id
+        session.noteAnnotationFocused(annotation.id)
         presentTextEditor(for: annotation)
     }
 
@@ -680,7 +803,7 @@ final class OverlayCanvasView: NSView {
         activeTextIsNew = false
         activeTextOriginalText = text
         session.editingTextAnnotationID = annotation.id
-        session.selectedAnnotationID = annotation.id
+        session.noteAnnotationFocused(annotation.id)
         presentTextEditor(for: annotation)
         needsDisplay = true
     }
@@ -792,7 +915,17 @@ final class OverlayCanvasView: NSView {
             ))
         case .redact:
             let rect = Annotation.constrainedRect(from: start, to: current, square: false)
-            session.draftAnnotation = Annotation(kind: .redact(style: session.selectedRedactStyle, rect: rect))
+            if session.redactTextOnly {
+                session.draftAnnotation = nil
+                session.textRedactMarquee = rect
+            } else {
+                session.textRedactMarquee = nil
+                session.draftAnnotation = Annotation(kind: .redact(
+                    style: session.selectedRedactStyle,
+                    level: session.selectedRedactLevel,
+                    rect: rect
+                ))
+            }
         case .text:
             break
         }
@@ -807,14 +940,14 @@ final class OverlayCanvasView: NSView {
             return rect.width >= 3 && rect.height >= 3
         case let .brush(points, _, _):
             return points.count >= 2
-        case let .redact(_, rect):
+        case let .redact(_, _, rect):
             return rect.width >= 4 && rect.height >= 4
         case let .text(_, text, _, _):
             return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
 
-    private func point(for handle: HandlePosition, in rect: CGRect) -> CGPoint {
+    private static func point(for handle: HandlePosition, in rect: CGRect) -> CGPoint {
         switch handle {
         case .topLeft: CGPoint(x: rect.minX, y: rect.minY)
         case .top: CGPoint(x: rect.midX, y: rect.minY)
@@ -827,14 +960,18 @@ final class OverlayCanvasView: NSView {
         }
     }
 
-    private func handleHitTest(at p: CGPoint) -> HandlePosition? {
+    private static func handleHitTest(at p: CGPoint, in rect: CGRect) -> HandlePosition? {
         for handle in HandlePosition.allCases {
-            let hp = point(for: handle, in: session.selectionRect)
+            let hp = point(for: handle, in: rect)
             if hypot(p.x - hp.x, p.y - hp.y) <= 9 {
                 return handle
             }
         }
         return nil
+    }
+
+    private func handleHitTest(at p: CGPoint) -> HandlePosition? {
+        Self.handleHitTest(at: p, in: session.selectionRect)
     }
 
     private func resizedRect(_ rect: CGRect, handle: HandlePosition, to p: CGPoint) -> CGRect {

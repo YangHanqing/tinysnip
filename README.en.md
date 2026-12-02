@@ -11,8 +11,9 @@ Trigger the global shortcut to select a region or snap to any window, annotate o
 - **Region & Window Capture**: Launch from the global shortcut or menu bar. Hover highlights capturable windows for one-click selection, dragging starts free-form selection at any time, and selections can be moved or resized from 8 handles. Also includes "Capture Current Screen" targeting the display under the cursor.
 - **Multi-Display & Mixed-DPI**: Each display is captured independently, preserving native pixel sharpness across Retina and mixed-DPI setups.
 - **On-Spot Annotation**: Arrows, shapes (rectangle / ellipse; hold `Shift` for squares and circles), freehand brush, and text (full Simplified Chinese IME composition support and re-editing). Select, move, or delete individual annotations and undo changes with `⌘Z`.
-- **Dual Redaction Styles**: Real-time frosted blur and pixel mosaic effects that can be mixed on the same screenshot with pixel-identical export.
-- **Flexible Delivery**: Click the checkmark or press `Enter` to copy the image, click the save icon to export a PNG, or click the text recognition icon to copy text. On-device Apple Vision OCR preserves line breaks in Simplified Chinese, English, and mixed text.
+- **Redaction**: Use frosted blur or pixel mosaic at three strengths, with a live preview. Text-only mode redacts recognized text inside the selection.
+- **Copy and Export**: Press `Enter` to copy the image or export it as PNG. On-device Apple Vision OCR preserves line breaks in Simplified Chinese, English, and mixed text.
+- **Edit and Translate Recognized Text**: Open the editor from the recognition notification to revise the text or compare the source and translation side by side. On-device System Translation is available on macOS 15 or later. Configure an OpenAI-compatible endpoint in Settings ▸ Translation to use AI Translation.
 - **Interface Languages**: Simplified Chinese, Traditional Chinese, and English, based on your macOS language preferences.
 - **Lightweight Menu Bar App**: Adapts to Light/Dark appearance, customizable global shortcut with conflict detection, and optional Launch at Login.
 
@@ -41,7 +42,9 @@ Download the latest DMG from the [Releases](https://github.com/YangHanqing/tinys
 
 TinySnip collects zero telemetry. All screen capture, annotation, redaction, and OCR happen strictly on your Mac; images and recognized text are written to the clipboard or disk only when you choose to copy or save.
 
-The only network request is the optional update check: once every 30 days it queries GitHub's `releases/latest` endpoint to compare version numbers, without sending any identifiers or downloading installers. You can turn this off in `Settings ▸ Updates`.
+System Translation runs on-device, and macOS may download language packs. AI Translation sends the selected text to the endpoint you configure. API keys are stored in the macOS Keychain. Connection tests send only sample text.
+
+Optional update checks query GitHub every 30 days without sending device identifiers or usage data. You can turn them off in Settings ▸ Updates.
 
 ## Building from Source
 

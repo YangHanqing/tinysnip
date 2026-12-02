@@ -31,7 +31,7 @@ private struct MenuContent: View {
         }
         if let conflict = HotKeyCenter.shared.conflict {
             Button("⚠︎ 快捷键 \(conflict.display) 被其他应用占用…") {
-                AppDelegate.openSettings()
+                AppDelegate.openSettings(.capture)
             }
         }
         if !ScreenCapturePermission.hasAccess {
@@ -59,7 +59,7 @@ private struct MenuContent: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) static weak var shared: AppDelegate?
-    private var settingsWindow: NSWindow?
+    private var settingsWindow: SettingsWindow?
     private var settingsCloseObserver: NSObjectProtocol?
     private var termSource: DispatchSourceSignal?
     private var instanceLock: SingleInstanceLock?
@@ -87,10 +87,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             CaptureCoordinator.shared.startInteractiveCapture()
         }
         if !HotKeyCenter.shared.registerKeepingRetry(AppSettings.shared.shortcut) {
-            showSettings()
+            showSettings(.capture)
         }
         if !AppSettings.shared.showMenuBarIcon {
-            showSettings()
+            showSettings(nil)
         }
 
         LoginItem.applyDefaultOnce()
@@ -109,24 +109,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    static func openSettings() {
-        shared?.showSettings()
+    static func openSettings(_ page: SettingsPage? = nil) {
+        shared?.showSettings(page)
     }
 
-    private func showSettings() {
+    private func showSettings(_ page: SettingsPage?) {
         if settingsWindow == nil {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 560, height: 530),
-                styleMask: [.titled, .closable],
-                backing: .buffered,
-                defer: false
-            )
-            window.title = String(localized: "TinySnip 设置")
-            let host = NSHostingView(rootView: SettingsView())
-            host.sizingOptions = []
-            window.contentView = host
-            window.isReleasedWhenClosed = false
-            window.center()
+            let window = SettingsWindow(page: page ?? .general)
             settingsWindow = window
 
             settingsCloseObserver = NotificationCenter.default.addObserver(
@@ -143,6 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.settingsWindow = nil
                 }
             }
+        }
+        if let page {
+            settingsWindow?.select(page)
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)

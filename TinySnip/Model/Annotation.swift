@@ -68,6 +68,47 @@ enum RedactStyle: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum RedactLevel: String, CaseIterable, Identifiable, Sendable {
+    case light, medium, heavy
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .light: String(localized: "弱")
+        case .medium: String(localized: "中")
+        case .heavy: String(localized: "强")
+        }
+    }
+
+    /// Gaussian blur radius in display points (scaled by display backing scale factor in pixels).
+    var blurRadius: CGFloat {
+        switch self {
+        case .light: 6.0
+        case .medium: 12.0
+        case .heavy: 24.0
+        }
+    }
+
+    /// Subtle frosted-glass veil opacity layered on top of Gaussian blur.
+    var blurVeilAlpha: CGFloat {
+        switch self {
+        case .light: 0.05
+        case .medium: 0.08
+        case .heavy: 0.11
+        }
+    }
+
+    /// Mosaic cell size in display points (scaled by display backing scale factor in pixels).
+    var mosaicScale: CGFloat {
+        switch self {
+        case .light: 7.0
+        case .medium: 12.0
+        case .heavy: 22.0
+        }
+    }
+}
+
 enum AnnotationTool: String, CaseIterable, Identifiable, Sendable {
     case arrow, shape, brush, text, redact
     var id: String { rawValue }
@@ -87,7 +128,7 @@ enum AnnotationKind: Equatable, Sendable {
     case shape(kind: ShapeKind, rect: CGRect, color: AnnotationColor, lineWidth: CGFloat)
     case brush(points: [CGPoint], color: AnnotationColor, lineWidth: CGFloat)
     case text(origin: CGPoint, text: String, color: AnnotationColor, fontSize: CGFloat)
-    case redact(style: RedactStyle, rect: CGRect)
+    case redact(style: RedactStyle, level: RedactLevel = .medium, rect: CGRect)
 }
 
 struct Annotation: Identifiable, Equatable, Sendable {
@@ -142,8 +183,8 @@ struct Annotation: Identifiable, Equatable, Sendable {
                 color: color,
                 fontSize: fontSize
             )
-        case let .redact(style, rect):
-            copy.kind = .redact(style: style, rect: rect.offsetBy(dx: delta.x, dy: delta.y))
+        case let .redact(style, level, rect):
+            copy.kind = .redact(style: style, level: level, rect: rect.offsetBy(dx: delta.x, dy: delta.y))
         }
         return copy
     }
@@ -174,7 +215,7 @@ struct Annotation: Identifiable, Equatable, Sendable {
         case let .text(origin, text, _, fontSize):
             let size = Self.measuredTextSize(text, fontSize: fontSize)
             return CGRect(origin: origin, size: size)
-        case let .redact(_, rect):
+        case let .redact(_, _, rect):
             return rect.standardized
         }
     }
@@ -228,7 +269,7 @@ struct Annotation: Identifiable, Equatable, Sendable {
             return false
         case .text:
             return boundingRect().insetBy(dx: -6, dy: -4).contains(point)
-        case let .redact(_, rect):
+        case let .redact(_, _, rect):
             return rect.standardized.insetBy(dx: -3, dy: -3).contains(point)
         }
     }
