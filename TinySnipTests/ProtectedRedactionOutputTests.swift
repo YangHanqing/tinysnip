@@ -78,6 +78,48 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         }
     }
 
+    func testCachedUnmaskedBlurCannotBeReusedAfterSolidPrivacyCover() throws {
+        let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
+        let protectedPixels = nativeCoverage(in: fixture)
+        let mask = Annotation(kind: .redact(style: .solidCover, rect: protected))
+        var common: Raster?
+        for useBrightSecret in [false, true] {
+            let input = try makeInput(fixture, protectedPixels: protectedPixels, useBrightSecret: useBrightSecret)
+            let cache = EffectImageCache(baseImage: input, displayScale: fixture.backingScale)
+            for level in RedactLevel.allCases {
+                _ = try XCTUnwrap(cache.blurredImage(level: level)) // Simulate picking an effect before adding privacy.
+                let annotations = [mask, Annotation(kind: .redact(style: .blur, level: level, rect: nearbyGlass))]
+                let warm = try Raster(composite(input, fixture: fixture, annotations: annotations, cache: cache))
+                let cold = try Raster(composite(input, fixture: fixture, annotations: annotations))
+                XCTAssertEqual(warm, cold, level.rawValue)
+                if level == .heavy {
+                    if let common {
+                        XCTAssertEqual(warm, common, "A primed cache still must not see pixels under a solid cover")
+                    } else {
+                        common = warm
+                    }
+                }
+            }
+        }
+    }
+
+    func testProtectedTextureIsAlignedBetweenFullImageAndFractionalCrop() throws {
+        let fixture = NativeSize(width: 64, height: 62, backingScale: 2)
+        let input = try makeInput(fixture, protectedPixels: nativeCoverage(in: fixture), useBrightSecret: true)
+        let crop = DisplayGeometry.localRectToPixelRect(selection, displaySize: displaySize, imagePixelSize: fixture.size)
+        let annotations = [
+            Annotation(kind: .redact(style: .mosaic, level: .medium, rect: protected)),
+            Annotation(kind: .redact(style: .blur, level: .light, rect: overlappingGlass))
+        ]
+        let whole = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
+            baseImage: input, displaySize: displaySize, selectionRect: CGRect(origin: .zero, size: displaySize),
+            annotations: annotations, effectCache: EffectImageCache(baseImage: input, displayScale: fixture.backingScale)
+        ))
+        let reference = try Raster(XCTUnwrap(whole.cropping(to: crop)))
+        let cropped = try Raster(composite(input, fixture: fixture, annotations: annotations))
+        XCTAssertEqual(cropped, reference)
+    }
+
     func testPNGFileAndNamedPasteboardRepresentationsUseIdenticalProtectedPixels() throws {
         let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
         let protectedPixels = nativeCoverage(in: fixture)
@@ -152,15 +194,17 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         ))
     }
 
-    private func composite(_ input: CGImage, fixture: NativeSize, annotations: [Annotation]) throws -> CGImage {
+    private func composite(
+        _ input: CGImage, fixture: NativeSize, annotations: [Annotation], cache: EffectImageCache? = nil
+    ) throws -> CGImage {
         try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
             baseImage: input, displaySize: displaySize, selectionRect: selection,
-            annotations: annotations, effectCache: EffectImageCache(baseImage: input, displayScale: fixture.backingScale)
+            annotations: annotations, effectCache: cache ?? EffectImageCache(baseImage: input, displayScale: fixture.backingScale)
         ))
     }
 
     private func assertOpaque(_ raster: Raster, at rect: CGRect, label: String) {
-        XCTAssertTrue(!rect.isEmpty && !rect.isNull, label)
+        guard !rect.isEmpty, !rect.isNull else { return XCTFail(label) }
         for y in Int(rect.minY)..<Int(rect.maxY) {
             for x in Int(rect.minX)..<Int(rect.maxX) {
                 XCTAssertEqual(raster.rgba(x: x, y: y).last, 255, "\(label) x=\(x),y=\(y)")

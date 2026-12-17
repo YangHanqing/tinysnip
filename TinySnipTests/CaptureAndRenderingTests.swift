@@ -164,9 +164,9 @@ final class CaptureAndRenderingTests: XCTestCase {
         let blurBase = makeCheckerboardImage(width: 800, height: 600, cellSize: 32)
         let blurCache = EffectImageCache(baseImage: blurBase, displayScale: 2.0)
 
-        let blurLight = try XCTUnwrap(blurCache.image(for: .blur, level: .light))
-        let blurMedium = try XCTUnwrap(blurCache.image(for: .blur, level: .medium))
-        let blurHeavy = try XCTUnwrap(blurCache.image(for: .blur, level: .heavy))
+        let blurLight = try XCTUnwrap(blurCache.blurredImage(level: .light))
+        let blurMedium = try XCTUnwrap(blurCache.blurredImage(level: .medium))
+        let blurHeavy = try XCTUnwrap(blurCache.blurredImage(level: .heavy))
 
         func blockContrast(_ image: CGImage) -> Int {
             let darkCenter = samplePixelRGB(image, x: 144, y: 327)[0]
@@ -181,9 +181,17 @@ final class CaptureAndRenderingTests: XCTestCase {
 
         let mosaicBase = makeCheckerboardImage(width: 800, height: 600, cellSize: 10)
         let mosaicCache = EffectImageCache(baseImage: mosaicBase, displayScale: 2.0)
-        let mosaicLight = try XCTUnwrap(mosaicCache.image(for: .mosaic, level: .light))
-        let mosaicMedium = try XCTUnwrap(mosaicCache.image(for: .mosaic, level: .medium))
-        let mosaicHeavy = try XCTUnwrap(mosaicCache.image(for: .mosaic, level: .heavy))
+        let mosaicFrame = CGRect(origin: .zero, size: displaySize)
+        func mosaicOutput(_ level: RedactLevel) throws -> CGImage {
+            try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
+                baseImage: mosaicBase, displaySize: displaySize, selectionRect: mosaicFrame,
+                annotations: [Annotation(kind: .redact(style: .mosaic, level: level, rect: mosaicFrame))],
+                effectCache: mosaicCache
+            ))
+        }
+        let mosaicLight = try mosaicOutput(.light)
+        let mosaicMedium = try mosaicOutput(.medium)
+        let mosaicHeavy = try mosaicOutput(.heavy)
 
         let sampleCoords = stride(from: 300, to: 420, by: 6).map { ($0, 310) }
         let lightPixels = sampleCoords.map { samplePixelRGB(mosaicLight, x: $0.0, y: $0.1) }
