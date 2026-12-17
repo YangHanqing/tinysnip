@@ -13,41 +13,75 @@ enum AnnotationRenderer {
         context.restoreGState()
     }
 
+    /// Uses the export's source-pixel crop for the preview clip. An inherited
+    /// fractional clip must not blend original pixels through a privacy edge.
+    static func clipToExportSelection(
+        selectionRect: CGRect,
+        in context: CGContext,
+        displaySize: CGSize,
+        imagePixelSize: CGSize
+    ) {
+        let grid = PrivacyRedactionGrid(displaySize: displaySize, imagePixelSize: imagePixelSize)
+        let pixels = DisplayGeometry.localRectToPixelRect(
+            selectionRect, displaySize: displaySize, imagePixelSize: imagePixelSize
+        )
+        if pixels.isEmpty {
+            context.clip(to: .zero)
+            return
+        }
+        let aligned = PrivacyRedactionGrid.wholeDevicePixels(grid.displayRect(forPixels: pixels), in: context)
+        context.clip(to: aligned)
+    }
+
     /// Draws all annotations in flipped display-point coordinates.
     static func drawAnnotations(
         _ annotations: [Annotation],
         in context: CGContext,
         displaySize: CGSize,
-        effectCache: EffectImageCache?
+        effectCache: EffectImageCache?,
+        imagePixelSize: CGSize? = nil
     ) {
-        // Render redactions before vector/text annotations. Draw solid covers last within
-        // the redaction layer so a later effect cannot reveal the original pixels again.
-        var solidCovers: [CGRect] = []
+        let nativeSize = imagePixelSize ?? effectCache?.pixelSize
+            ?? context.convertToDeviceSpace(CGRect(origin: .zero, size: displaySize)).standardized.size
+        let grid = PrivacyRedactionGrid(displaySize: displaySize, imagePixelSize: nativeSize)
+        let blurCache = effectCache?.pixelSize == nativeSize ? effectCache : nil
+        let privacy = annotations.compactMap { annotation -> (RedactStyle, RedactLevel, CGRect)? in
+            guard case let .redact(style, level, rect) = annotation.kind,
+                  style == .mosaic || style == .solidCover,
+                  let pixels = grid.pixelsCovering(rect) else { return nil }
+            return (style, level, pixels)
+        }
+        let coverage = privacy.map { $0.2 }
+        blurCache?.updatePrivacyCoverage(coverage)
+
+        func destination(_ pixels: CGRect) -> CGRect {
+            PrivacyRedactionGrid.wholeDevicePixels(grid.displayRect(forPixels: pixels), in: context)
+        }
+
+        // Only Frosted Glass may sample screenshot colors, and it sees the
+        // already-sanitized source anywhere a privacy layer will be drawn.
         for annotation in annotations {
-            guard case let .redact(style, level, rect) = annotation.kind else { continue }
+            guard case let .redact(style, level, rect) = annotation.kind, style == .blur else { continue }
             let normalized = rect.standardized
             guard normalized.width >= 1, normalized.height >= 1 else { continue }
-            if style != .solidCover, let image = effectCache?.image(for: style, level: level) {
+            if let image = blurCache?.blurredImage(level: level, protecting: coverage) {
                 context.saveGState()
                 context.clip(to: normalized)
-                drawCGImage(image, in: CGRect(origin: .zero, size: displaySize), flippedContext: context)
+                drawCGImage(image, in: grid.displayBounds, flippedContext: context)
                 context.restoreGState()
-            } else {
-                solidCovers.append(normalized)
+            } else if let pixels = grid.pixelsCovering(normalized) {
+                // A filter/allocation failure must not make any affected region transparent.
+                PrivacyMosaic.drawSolid(in: destination(pixels), context: context)
             }
         }
-        if !solidCovers.isEmpty {
-            context.saveGState()
-            context.setAlpha(1)
-            context.setBlendMode(.copy)
-            context.setShouldAntialias(false)
-            context.setFillColor(CGColor(gray: 0, alpha: 1))
-            for rect in solidCovers {
-                // Snap outward so a fractional boundary cannot leave a visible sliver.
-                let pixels = context.convertToDeviceSpace(rect).standardized.integral
-                context.fill(context.convertToUserSpace(pixels).standardized)
-            }
-            context.restoreGState()
+
+        // Any ordering of redactions must keep already-obscured pixels
+        // private. Solid covers intentionally override even the opaque pattern.
+        for (style, level, pixels) in privacy where style == .mosaic {
+            PrivacyMosaic.draw(in: destination(pixels), level: level, context: context)
+        }
+        for (style, _, pixels) in privacy where style == .solidCover {
+            PrivacyMosaic.drawSolid(in: destination(pixels), context: context)
         }
 
         for annotation in annotations {
@@ -113,7 +147,10 @@ enum AnnotationRenderer {
         context.translateBy(x: 0, y: CGFloat(outH))
         context.scaleBy(x: scaleX, y: -scaleY)
         context.translateBy(x: -originXInDisplay, y: -originYInDisplay)
-        drawAnnotations(annotations, in: context, displaySize: displaySize, effectCache: effectCache)
+        drawAnnotations(
+            annotations, in: context, displaySize: displaySize,
+            effectCache: effectCache, imagePixelSize: imagePixelSize
+        )
         context.restoreGState()
 
         return context.makeImage()
