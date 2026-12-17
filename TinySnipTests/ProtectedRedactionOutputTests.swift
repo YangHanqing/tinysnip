@@ -13,7 +13,7 @@ final class ProtectedRedactionOutputTests: XCTestCase {
     private let overlappingGlass = CGRect(x: 8.15, y: 9.4, width: 14.8, height: 12.7)
     private let nearbyGlass = CGRect(x: 28.2, y: 9.6, width: 6.2, height: 11.45)
 
-    func testMosaicOutputIgnoresProtectedPixelsAtNativeAndMixedScales() throws {
+    func testBothStylesIgnoreProtectedPixelsAtNativeAndMixedScales() throws {
         for fixture in [
             NativeSize(width: 40, height: 31, backingScale: 1),
             NativeSize(width: 80, height: 62, backingScale: 2),
@@ -31,25 +31,27 @@ final class ProtectedRedactionOutputTests: XCTestCase {
             XCTAssertEqual(inputA.rgba(x: Int(crop.minX), y: Int(crop.minY)),
                            inputB.rgba(x: Int(crop.minX), y: Int(crop.minY)))
 
-            for level in RedactLevel.allCases {
-                let cover = Annotation(kind: .redact(style: .mosaic, level: level, rect: protected))
-                let annotations = [cover]
-                let outA = try composite(a, fixture: fixture, annotations: annotations)
-                let outB = try composite(b, fixture: fixture, annotations: annotations)
-                let label = "\(fixture.width)x\(fixture.height) \(level.rawValue)"
-                XCTAssertEqual(outA.width, Int(crop.width), label)
-                XCTAssertEqual(outA.height, Int(crop.height), label)
-                let rasterA = try Raster(outA)
-                let rasterB = try Raster(outB)
-                XCTAssertEqual(rasterA.data, rasterB.data, label)
-                XCTAssertEqual(rasterA.rgba(x: 0, y: 0),
-                               inputA.rgba(x: Int(crop.minX), y: Int(crop.minY)), label)
-                assertOpaque(rasterA, at: cropLocalProtected, label: label)
+            for style in [RedactStyle.mosaic, .blur] {
+                for level in RedactLevel.allCases {
+                    let cover = Annotation(kind: .redact(style: style, level: level, rect: protected))
+                    let annotations = [cover]
+                    let outA = try composite(a, fixture: fixture, annotations: annotations)
+                    let outB = try composite(b, fixture: fixture, annotations: annotations)
+                    let label = "\(fixture.width)x\(fixture.height) \(level.rawValue) \(style.rawValue)"
+                    XCTAssertEqual(outA.width, Int(crop.width), label)
+                    XCTAssertEqual(outA.height, Int(crop.height), label)
+                    let rasterA = try Raster(outA)
+                    let rasterB = try Raster(outB)
+                    XCTAssertEqual(rasterA.data, rasterB.data, label)
+                    XCTAssertEqual(rasterA.rgba(x: 0, y: 0),
+                                   inputA.rgba(x: Int(crop.minX), y: Int(crop.minY)), label)
+                    assertOpaque(rasterA, at: cropLocalProtected, label: label)
+                }
             }
         }
     }
 
-    func testFrostedGlassCannotSmearOriginalProtectedPixelsOutsideTheMask() throws {
+    func testMixedOverlappingAndNearbyCoversIgnoreProtectedPixels() throws {
         let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
         let protectedPixels = nativeCoverage(in: fixture)
         let a = try makeInput(fixture, protectedPixels: protectedPixels, useBrightSecret: false)
@@ -78,31 +80,6 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         }
     }
 
-    func testCachedUnmaskedBlurCannotBeReusedAfterSolidPrivacyCover() throws {
-        let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
-        let protectedPixels = nativeCoverage(in: fixture)
-        let mask = Annotation(kind: .redact(style: .solidCover, rect: protected))
-        var common: Raster?
-        for useBrightSecret in [false, true] {
-            let input = try makeInput(fixture, protectedPixels: protectedPixels, useBrightSecret: useBrightSecret)
-            let cache = EffectImageCache(baseImage: input, displayScale: fixture.backingScale)
-            for level in RedactLevel.allCases {
-                _ = try XCTUnwrap(cache.blurredImage(level: level)) // Simulate picking an effect before adding privacy.
-                let annotations = [mask, Annotation(kind: .redact(style: .blur, level: level, rect: nearbyGlass))]
-                let warm = try Raster(composite(input, fixture: fixture, annotations: annotations, cache: cache))
-                let cold = try Raster(composite(input, fixture: fixture, annotations: annotations))
-                XCTAssertEqual(warm, cold, level.rawValue)
-                if level == .heavy {
-                    if let common {
-                        XCTAssertEqual(warm, common, "A primed cache still must not see pixels under a solid cover")
-                    } else {
-                        common = warm
-                    }
-                }
-            }
-        }
-    }
-
     func testProtectedTextureIsAlignedBetweenFullImageAndFractionalCrop() throws {
         let fixture = NativeSize(width: 64, height: 62, backingScale: 2)
         let input = try makeInput(fixture, protectedPixels: nativeCoverage(in: fixture), useBrightSecret: true)
@@ -113,7 +90,7 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         ]
         let whole = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
             baseImage: input, displaySize: displaySize, selectionRect: CGRect(origin: .zero, size: displaySize),
-            annotations: annotations, effectCache: EffectImageCache(baseImage: input, displayScale: fixture.backingScale)
+            annotations: annotations
         ))
         let reference = try Raster(XCTUnwrap(whole.cropping(to: crop)))
         let cropped = try Raster(composite(input, fixture: fixture, annotations: annotations))
@@ -131,28 +108,29 @@ final class ProtectedRedactionOutputTests: XCTestCase {
             NativeSize(width: 590, height: 251, backingScale: 2)
         ] {
             let source = try makeInput(fixture, protectedPixels: .zero, useBrightSecret: false)
-            let cache = EffectImageCache(baseImage: source, displayScale: fixture.backingScale)
             let crop = DisplayGeometry.localRectToPixelRect(selection, displaySize: size, imagePixelSize: fixture.size)
             let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-            for level in RedactLevel.allCases {
-                let annotations = [Annotation(kind: .redact(style: .mosaic, level: level, rect: mask))]
-                let preview = try XCTUnwrap(CGContext(
-                    data: nil, width: fixture.width, height: fixture.height, bitsPerComponent: 8,
-                    bytesPerRow: fixture.width * 4, space: space, bitmapInfo: Self.bitmapInfo.rawValue
-                ))
-                preview.translateBy(x: 0, y: fixture.size.height)
-                preview.scaleBy(x: fixture.size.width / size.width, y: -fixture.size.height / size.height)
-                preview.interpolationQuality = .high
-                AnnotationRenderer.drawCGImage(source, in: frame, flippedContext: preview)
-                AnnotationRenderer.clipToExportSelection(
-                    selectionRect: selection, in: preview, displaySize: size, imagePixelSize: fixture.size
-                )
-                AnnotationRenderer.drawAnnotations(annotations, in: preview, displaySize: size, effectCache: cache)
-                let previewCrop = try XCTUnwrap(preview.makeImage()?.cropping(to: crop))
-                let exported = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
-                    baseImage: source, displaySize: size, selectionRect: selection, annotations: annotations, effectCache: cache
-                ))
-                XCTAssertEqual(try Raster(previewCrop), try Raster(exported), "\(fixture.size) \(level)")
+            for style in [RedactStyle.mosaic, .blur] {
+                for level in RedactLevel.allCases {
+                    let annotations = [Annotation(kind: .redact(style: style, level: level, rect: mask))]
+                    let preview = try XCTUnwrap(CGContext(
+                        data: nil, width: fixture.width, height: fixture.height, bitsPerComponent: 8,
+                        bytesPerRow: fixture.width * 4, space: space, bitmapInfo: Self.bitmapInfo.rawValue
+                    ))
+                    preview.translateBy(x: 0, y: fixture.size.height)
+                    preview.scaleBy(x: fixture.size.width / size.width, y: -fixture.size.height / size.height)
+                    preview.interpolationQuality = .high
+                    AnnotationRenderer.drawCGImage(source, in: frame, flippedContext: preview)
+                    AnnotationRenderer.clipToExportSelection(
+                        selectionRect: selection, in: preview, displaySize: size, imagePixelSize: fixture.size
+                    )
+                    AnnotationRenderer.drawAnnotations(annotations, in: preview, displaySize: size, imagePixelSize: fixture.size)
+                    let previewCrop = try XCTUnwrap(preview.makeImage()?.cropping(to: crop))
+                    let exported = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
+                        baseImage: source, displaySize: size, selectionRect: selection, annotations: annotations
+                    ))
+                    XCTAssertEqual(try Raster(previewCrop), try Raster(exported), "\(fixture.size) \(level)")
+                }
             }
         }
     }
@@ -182,8 +160,8 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
         let protectedPixels = nativeCoverage(in: fixture)
         let annotations = [
-            Annotation(kind: .redact(style: .mosaic, level: .medium, rect: protected)),
-            Annotation(kind: .redact(style: .blur, level: .heavy, rect: nearbyGlass))
+            Annotation(kind: .redact(style: .blur, level: .medium, rect: protected)),
+            Annotation(kind: .redact(style: .mosaic, level: .heavy, rect: overlappingGlass))
         ]
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
@@ -253,11 +231,11 @@ final class ProtectedRedactionOutputTests: XCTestCase {
     }
 
     private func composite(
-        _ input: CGImage, fixture: NativeSize, annotations: [Annotation], cache: EffectImageCache? = nil
+        _ input: CGImage, fixture: NativeSize, annotations: [Annotation]
     ) throws -> CGImage {
         try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
             baseImage: input, displaySize: displaySize, selectionRect: selection,
-            annotations: annotations, effectCache: cache ?? EffectImageCache(baseImage: input, displayScale: fixture.backingScale)
+            annotations: annotations
         ))
     }
 

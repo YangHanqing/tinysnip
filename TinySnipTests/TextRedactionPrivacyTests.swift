@@ -76,34 +76,38 @@ final class TextRedactionPrivacyTests: XCTestCase {
         XCTAssertFalse(incomplete.coversRecognizedLines)
     }
 
-    func testUnavailableEffectProducesAnOpaquePNGInsteadOfATranslucentVeil() throws {
+    func testFrostedGlassTouchesEveryNativePixelInAnOpaquePNG() throws {
         let base = try syntheticBrightImage()
         let region = CGRect(x: 2.2, y: 2.2, width: 4.2, height: 4.2)
         let rendered = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
             baseImage: base, displaySize: CGSize(width: 8, height: 8),
             selectionRect: CGRect(x: 0, y: 0, width: 8, height: 8),
-            annotations: [Annotation(kind: .redact(style: .blur, rect: region))], effectCache: nil
+            annotations: [Annotation(kind: .redact(style: .blur, rect: region))]
         ))
         let data = try XCTUnwrap(AnnotationRenderer.pngData(from: rendered, backingScale: 1))
         let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
         let exported = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
-        XCTAssertEqual(rgba(in: exported, x: 4, y: 4), [0, 0, 0, 255])
-        XCTAssertEqual(rgba(in: exported, x: 2, y: 4), [0, 0, 0, 255])
+        for y in 2...6 {
+            for x in 2...6 {
+                let pixel = rgba(in: exported, x: x, y: y)
+                XCTAssertEqual(pixel.last, 255)
+                XCTAssertNotEqual(pixel, [255, 255, 255, 255])
+            }
+        }
         XCTAssertEqual(rgba(in: exported, x: 0, y: 0), [255, 255, 255, 255])
     }
 
     func testSolidCoverCannotBeOverwrittenByAnOverlappingEffect() throws {
         let base = try syntheticBrightImage()
-        let cache = EffectImageCache(baseImage: base, displayScale: 1)
         let frame = CGRect(x: 0, y: 0, width: 8, height: 8)
         let rendered = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
             baseImage: base, displaySize: frame.size, selectionRect: frame,
             annotations: [Annotation(kind: .redact(style: .solidCover, rect: frame.insetBy(dx: 2, dy: 2))),
-                          Annotation(kind: .redact(style: .mosaic, rect: frame))], effectCache: cache
+                          Annotation(kind: .redact(style: .mosaic, rect: frame))]
         ))
         let patternOnly = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
             baseImage: base, displaySize: frame.size, selectionRect: frame,
-            annotations: [Annotation(kind: .redact(style: .mosaic, rect: frame))], effectCache: cache
+            annotations: [Annotation(kind: .redact(style: .mosaic, rect: frame))]
         ))
         XCTAssertEqual(rgba(in: rendered, x: 4, y: 4), [0, 0, 0, 255])
         let outsideSolid = rgba(in: rendered, x: 0, y: 0)

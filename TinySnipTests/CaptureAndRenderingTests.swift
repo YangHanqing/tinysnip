@@ -98,7 +98,6 @@ final class CaptureAndRenderingTests: XCTestCase {
         let displaySize = CGSize(width: 400, height: 300)
         let pixelSize = CGSize(width: 800, height: 600)
         let baseImage = makeCheckerboardImage(width: Int(pixelSize.width), height: Int(pixelSize.height), cellSize: 10)
-        let cache = EffectImageCache(baseImage: baseImage, displayScale: 2.0)
 
         let selection = CGRect(x: 40, y: 30, width: 320, height: 220)
         let blurRect = CGRect(x: 60, y: 50, width: 100, height: 80)
@@ -116,8 +115,7 @@ final class CaptureAndRenderingTests: XCTestCase {
             baseImage: baseImage,
             displaySize: displaySize,
             selectionRect: selection,
-            annotations: annotations,
-            effectCache: cache
+            annotations: annotations
         ) else {
             return XCTFail("Composite rendering returned nil")
         }
@@ -125,12 +123,12 @@ final class CaptureAndRenderingTests: XCTestCase {
         XCTAssertEqual(composite.width, 640)
         XCTAssertEqual(composite.height, 440)
 
-        // Verify blur and mosaic actually alter the checkerboard pixels relative to raw cropped image
+        // Verify glass and mosaic actually alter the checkerboard pixels relative to raw cropped image
         let rawCropped = baseImage.cropping(to: CGRect(x: 80, y: 60, width: 640, height: 440))!
         let blurSamples = [(70, 70), (90, 80), (110, 95)].map {
             (samplePixelRGB(composite, x: $0.0, y: $0.1), samplePixelRGB(rawCropped, x: $0.0, y: $0.1))
         }
-        XCTAssertTrue(blurSamples.contains { $0.0 != $0.1 }, "Expected blur region pixels to differ from raw background")
+        XCTAssertTrue(blurSamples.contains { $0.0 != $0.1 }, "Expected frosted glass region pixels to differ from raw background")
 
         let mosaicSamples = stride(from: 324, to: 420, by: 4).map { x in
             (samplePixelRGB(composite, x: x, y: 70), samplePixelRGB(rawCropped, x: x, y: 70))
@@ -157,72 +155,24 @@ final class CaptureAndRenderingTests: XCTestCase {
         XCTAssertThrowsError(try DeliveryService.savePNG(composite, backingScale: 2.0, to: invalidURL))
     }
 
-    func testRedactLevelsProduceDistinctBlurAndMosaicOutputs() throws {
-        let displaySize = CGSize(width: 400, height: 300)
-        // 32px cells so 8/16/32px Gaussian sigmas (2x of the 4/8/16pt radii) still
-        // change the contrast at adjacent cell centers.
-        let blurBase = makeCheckerboardImage(width: 800, height: 600, cellSize: 32)
-        let blurCache = EffectImageCache(baseImage: blurBase, displayScale: 2.0)
-
-        let blurLight = try XCTUnwrap(blurCache.blurredImage(level: .light))
-        let blurMedium = try XCTUnwrap(blurCache.blurredImage(level: .medium))
-        let blurHeavy = try XCTUnwrap(blurCache.blurredImage(level: .heavy))
-
-        func blockContrast(_ image: CGImage) -> Int {
-            let darkCenter = samplePixelRGB(image, x: 144, y: 327)[0]
-            let lightCenter = samplePixelRGB(image, x: 176, y: 327)[0]
-            return abs(Int(lightCenter) - Int(darkCenter))
+    func testRedactLevelsProduceDistinctFrostedGlassAndMosaicOutputs() throws {
+        let displaySize = CGSize(width: 160, height: 120)
+        let frame = CGRect(origin: .zero, size: displaySize)
+        let base = makeCheckerboardImage(width: 320, height: 240, cellSize: 16)
+        var lightStyles: [[UInt8]] = []
+        for style in [RedactStyle.blur, .mosaic] {
+            let variants = try RedactLevel.allCases.map { level in
+                let rendered = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
+                    baseImage: base, displaySize: displaySize, selectionRect: frame,
+                    annotations: [Annotation(kind: .redact(style: style, level: level, rect: frame))]
+                ))
+                let data = try XCTUnwrap(rendered.dataProvider?.data)
+                return Array(data as Data)
+            }
+            XCTAssertEqual(Set(variants).count, RedactLevel.allCases.count)
+            lightStyles.append(variants[0])
         }
-        let lightContrast = blockContrast(blurLight)
-        let mediumContrast = blockContrast(blurMedium)
-        let heavyContrast = blockContrast(blurHeavy)
-        XCTAssertGreaterThan(lightContrast, mediumContrast)
-        XCTAssertGreaterThan(mediumContrast, heavyContrast)
-
-        let mosaicBase = makeCheckerboardImage(width: 800, height: 600, cellSize: 10)
-        let mosaicCache = EffectImageCache(baseImage: mosaicBase, displayScale: 2.0)
-        let mosaicFrame = CGRect(origin: .zero, size: displaySize)
-        func mosaicOutput(_ level: RedactLevel) throws -> CGImage {
-            try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
-                baseImage: mosaicBase, displaySize: displaySize, selectionRect: mosaicFrame,
-                annotations: [Annotation(kind: .redact(style: .mosaic, level: level, rect: mosaicFrame))],
-                effectCache: mosaicCache
-            ))
-        }
-        let mosaicLight = try mosaicOutput(.light)
-        let mosaicMedium = try mosaicOutput(.medium)
-        let mosaicHeavy = try mosaicOutput(.heavy)
-
-        let sampleCoords = stride(from: 300, to: 420, by: 6).map { ($0, 310) }
-        let lightPixels = sampleCoords.map { samplePixelRGB(mosaicLight, x: $0.0, y: $0.1) }
-        let mediumPixels = sampleCoords.map { samplePixelRGB(mosaicMedium, x: $0.0, y: $0.1) }
-        let heavyPixels = sampleCoords.map { samplePixelRGB(mosaicHeavy, x: $0.0, y: $0.1) }
-        XCTAssertNotEqual(lightPixels, mediumPixels)
-        XCTAssertNotEqual(mediumPixels, heavyPixels)
-
-        // Verify composite rendering respects per-annotation RedactLevel.
-        let selection = CGRect(x: 0, y: 0, width: 400, height: 300)
-        let lightRect = CGRect(x: 20, y: 20, width: 170, height: 150)
-        let heavyRect = CGRect(x: 200, y: 20, width: 170, height: 150)
-        let composite = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
-            baseImage: blurBase,
-            displaySize: displaySize,
-            selectionRect: selection,
-            annotations: [
-                Annotation(kind: .redact(style: .blur, level: .light, rect: lightRect)),
-                Annotation(kind: .redact(style: .blur, level: .heavy, rect: heavyRect))
-            ],
-            effectCache: blurCache
-        ))
-        let leftContrast = abs(
-            Int(samplePixelRGB(composite, x: 144, y: 327)[0]) -
-            Int(samplePixelRGB(composite, x: 176, y: 327)[0])
-        )
-        let rightContrast = abs(
-            Int(samplePixelRGB(composite, x: 432, y: 327)[0]) -
-            Int(samplePixelRGB(composite, x: 464, y: 327)[0])
-        )
-        XCTAssertGreaterThan(leftContrast, rightContrast)
+        XCTAssertNotEqual(lightStyles[0], lightStyles[1], "Two treatment styles must look distinct")
     }
 
     func testRedactTextOnlyToggleKeepsToolbarSize() {
@@ -274,7 +224,6 @@ final class CaptureAndRenderingTests: XCTestCase {
             let canvas = OverlayCanvasView(
                 frame: bounds,
                 snapshot: DisplaySnapshot(displayID: 0, screenFrame: bounds, backingScaleFactor: 1, cgImage: image, windows: []),
-                effectCache: EffectImageCache(baseImage: image, displayScale: 1),
                 session: state,
                 actions: OverlayCanvasActions(
                     onHoverEnteredDisplay: { _ in }, onSelectionLocked: { _ in },
