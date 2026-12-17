@@ -35,7 +35,16 @@ struct Shortcut: Codable, Equatable, Sendable {
 @MainActor
 @Observable
 final class AppSettings {
-    static let shared = AppSettings(defaults: .standard)
+    static let shared: AppSettings = {
+        // The hosted suite creates the SwiftUI App before its delegate returns.
+        // Isolate that path too, so tests cannot load user settings or insert the menu item.
+        if AppDelegate.isTesting {
+            let defaults = UserDefaults(suiteName: "cn.hqyang.TinySnip.tests.\(UUID().uuidString)")!
+            defaults.register(defaults: [Keys.showMenuBarIcon: false, Keys.checkForUpdates: false])
+            return AppSettings(defaults: defaults)
+        }
+        return AppSettings(defaults: .standard)
+    }()
 
     @ObservationIgnored private let defaults: UserDefaults
 

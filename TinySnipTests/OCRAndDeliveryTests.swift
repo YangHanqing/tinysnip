@@ -180,7 +180,7 @@ final class OCRAndDeliveryTests: XCTestCase {
 
         try DeliveryService.copyText("识别结果", to: pasteboard)
         XCTAssertEqual(pasteboard.string(forType: .string), "识别结果")
-        XCTAssertNotEqual(pasteboard, NSPasteboard.general)
+        XCTAssertNotEqual(pasteboard.name, NSPasteboard.Name.general)
     }
 
     func testOCRRecognizeLinesAndTextRedactionRects() async throws {
