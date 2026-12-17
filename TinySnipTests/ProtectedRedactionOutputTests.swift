@@ -80,6 +80,26 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         }
     }
 
+    func testFrostedGlassNeverPaintsOutsideOutwardNativeCoverage() throws {
+        let fixture = NativeSize(width: 64, height: 62, backingScale: 2)
+        let protectedPixels = nativeCoverage(in: fixture)
+        let source = try makeInput(fixture, protectedPixels: protectedPixels, useBrightSecret: true)
+        let crop = DisplayGeometry.localRectToPixelRect(selection, displaySize: displaySize, imagePixelSize: fixture.size)
+        let cropLocalProtected = protectedPixels.intersection(crop).offsetBy(dx: -crop.minX, dy: -crop.minY)
+        let unprotected = try Raster(composite(source, fixture: fixture, annotations: []))
+        for level in RedactLevel.allCases {
+            let annotation = Annotation(kind: .redact(style: .blur, level: level, rect: protected))
+            let rendered = try Raster(composite(source, fixture: fixture, annotations: [annotation]))
+            for y in 0..<rendered.height {
+                for x in 0..<rendered.width {
+                    guard !cropLocalProtected.contains(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)) else { continue }
+                    XCTAssertEqual(rendered.rgba(x: x, y: y), unprotected.rgba(x: x, y: y),
+                                   "Frosted glass must not add a sampled halo at \(x),\(y)")
+                }
+            }
+        }
+    }
+
     func testProtectedTextureIsAlignedBetweenFullImageAndFractionalCrop() throws {
         let fixture = NativeSize(width: 64, height: 62, backingScale: 2)
         let input = try makeInput(fixture, protectedPixels: nativeCoverage(in: fixture), useBrightSecret: true)
