@@ -32,7 +32,7 @@ Trigger the global shortcut to select a region or snap to any window, annotate o
 
 ## Before You Share a Screenshot
 
-- **Privacy Cover (default)**: Replaces covered pixels with fully opaque mosaic tiles generated without sampling the original image. The small, medium, and large options differ only in tile size. All three are equally opaque.
+- **Privacy Cover (default)**: Replaces covered pixels with fully opaque mosaic tiles generated without sampling the original image. The small, medium, and large options differ only in tile size. All three are equally opaque. Decorative Blur on the same screenshot won’t sample the original pixels already hidden by Privacy Cover.
 - **Decorative Blur**: Uses the original image to create a frosted effect. Use it to soften a background, not to hide sensitive information. Blur and ordinary pixelation that use the original pixels can still reveal text. [PoPETs research](https://petsymposium.org/popets/2016/popets-2016-0047.php)
 
 For names, account numbers, or verification codes, turn off **Recognized text only** and use Privacy Cover over the entire field with a little extra room. OCR can miss text, and covering only the letters can still reveal their length, position, or context. Zoom in on the copied or exported image to check the coverage before sharing it, and share that image rather than the original.
