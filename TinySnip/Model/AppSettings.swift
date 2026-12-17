@@ -51,7 +51,9 @@ final class AppSettings {
         didSet { defaults?.set(try? JSONEncoder().encode(shortcut), forKey: Keys.shortcut) }
     }
     var redactStyle: RedactStyle {
-        didSet { defaults?.set(redactStyle.rawValue, forKey: Keys.redactStyle) }
+        didSet {
+            if redactStyle.canBePreference { defaults?.set(redactStyle.rawValue, forKey: Keys.redactStyle) }
+        }
     }
     var redactLevel: RedactLevel {
         didSet { defaults?.set(redactLevel.rawValue, forKey: Keys.redactLevel) }
@@ -91,7 +93,7 @@ final class AppSettings {
         appearance = defaults?.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
         checkForUpdates = defaults?.object(forKey: Keys.checkForUpdates) as? Bool ?? (defaults != nil)
         shortcut = defaults?.data(forKey: Keys.shortcut).flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .standard
-        redactStyle = defaults?.string(forKey: Keys.redactStyle).flatMap(RedactStyle.init(rawValue:)) ?? .blur
+        redactStyle = RedactStyle.preference(savedRawValue: defaults?.string(forKey: Keys.redactStyle))
         redactLevel = defaults?.string(forKey: Keys.redactLevel).flatMap(RedactLevel.init(rawValue:)) ?? .medium
         redactTextOnly = defaults?.object(forKey: Keys.redactTextOnly) as? Bool ?? false
         aiTranslationEndpoint = defaults?.string(forKey: Keys.aiTranslationEndpoint) ?? ""

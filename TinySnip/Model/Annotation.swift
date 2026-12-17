@@ -53,11 +53,23 @@ enum ShapeKind: String, CaseIterable, Identifiable, Sendable {
 
 enum RedactStyle: String, CaseIterable, Identifiable, Sendable {
     case blur, mosaic, solidCover
+
+    static let defaultPreference: Self = .mosaic
+
+    /// Preserve the existing persisted IDs. The emergency solid cover is an
+    /// internal action, not a selectable default.
+    static func preference(savedRawValue: String?) -> Self {
+        guard let value = savedRawValue.flatMap(Self.init(rawValue:)),
+              value.canBePreference else { return defaultPreference }
+        return value
+    }
+
+    var canBePreference: Bool { self != .solidCover }
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .blur: String(localized: "毛玻璃")
-        case .mosaic: String(localized: "马赛克")
+        case .blur: String(localized: "装饰性模糊")
+        case .mosaic: String(localized: "隐私遮盖")
         case .solidCover: String(localized: "实色遮盖")
         }
     }

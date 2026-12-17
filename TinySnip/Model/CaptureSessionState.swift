@@ -173,7 +173,7 @@ final class CaptureSessionState {
     }
 
     init(
-        redactStyle: RedactStyle = .blur,
+        redactStyle: RedactStyle = .defaultPreference,
         redactLevel: RedactLevel = .medium,
         redactTextOnly: Bool = false,
         onRedactPreferenceChanged: ((RedactStyle, RedactLevel) -> Void)? = nil,

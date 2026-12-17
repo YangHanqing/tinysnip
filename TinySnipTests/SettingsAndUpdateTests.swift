@@ -14,7 +14,7 @@ final class SettingsAndUpdateTests: XCTestCase {
         XCTAssertEqual(settings.appearance, .system)
         XCTAssertTrue(settings.checkForUpdates)
         XCTAssertEqual(settings.shortcut, .standard)
-        XCTAssertEqual(settings.redactStyle, .blur)
+        XCTAssertEqual(settings.redactStyle, .mosaic)
         XCTAssertEqual(settings.redactLevel, .medium)
         XCTAssertFalse(settings.redactTextOnly)
         XCTAssertEqual(settings.aiTranslationEndpoint, "")
@@ -46,6 +46,34 @@ final class SettingsAndUpdateTests: XCTestCase {
         XCTAssertEqual(reloaded.aiKeychainAccount, "https://api.example.com/v1/chat/completions")
     }
 
+    func testPrivacyCoverIsDefaultWithoutOverwritingSavedRedactChoices() {
+        let suite = "cn.hqyang.TinySnip.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let key = "redactStyle"
+        XCTAssertEqual(AppSettings(defaults: nil).redactStyle, .mosaic)
+        XCTAssertEqual(AppSettings(defaults: defaults).redactStyle, .mosaic)
+        XCTAssertEqual(CaptureSessionState().selectedRedactStyle, .mosaic)
+        XCTAssertNil(defaults.object(forKey: key))
+
+        for (rawValue, style): (String, RedactStyle) in [("blur", .blur), ("mosaic", .mosaic)] {
+            defaults.set(rawValue, forKey: key)
+            XCTAssertEqual(AppSettings(defaults: defaults).redactStyle, style)
+            XCTAssertEqual(defaults.string(forKey: key), rawValue)
+        }
+
+        for rawValue in ["not-a-style", RedactStyle.solidCover.rawValue] {
+            defaults.set(rawValue, forKey: key)
+            XCTAssertEqual(AppSettings(defaults: defaults).redactStyle, .mosaic)
+        }
+
+        let settings = AppSettings(defaults: defaults)
+        settings.redactStyle = .blur
+        settings.redactStyle = .solidCover
+        XCTAssertEqual(defaults.string(forKey: key), "blur")
+    }
+
     func testSessionRedactPreferencesPersistAcrossSessions() {
         let suite = "cn.hqyang.TinySnip.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -62,11 +90,11 @@ final class SettingsAndUpdateTests: XCTestCase {
             },
             onRedactTextOnlyChanged: { settings.redactTextOnly = $0 }
         )
-        XCTAssertEqual(session1.selectedRedactStyle, .blur)
+        XCTAssertEqual(session1.selectedRedactStyle, .mosaic)
         XCTAssertEqual(session1.selectedRedactLevel, .medium)
         XCTAssertFalse(session1.redactTextOnly)
 
-        session1.selectedRedactStyle = .mosaic
+        session1.selectedRedactStyle = .blur
         session1.selectedRedactLevel = .heavy
         session1.redactTextOnly = true
 
@@ -81,7 +109,7 @@ final class SettingsAndUpdateTests: XCTestCase {
             },
             onRedactTextOnlyChanged: { reloadedSettings.redactTextOnly = $0 }
         )
-        XCTAssertEqual(session2.selectedRedactStyle, .mosaic)
+        XCTAssertEqual(session2.selectedRedactStyle, .blur)
         XCTAssertEqual(session2.selectedRedactLevel, .heavy)
         XCTAssertTrue(session2.redactTextOnly)
 
