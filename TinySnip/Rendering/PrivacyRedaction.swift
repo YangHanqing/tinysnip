@@ -96,10 +96,23 @@ enum PrivacyMosaic {
             context.clip(to: rect)
             context.interpolationQuality = .none
             let tileLength = CGFloat(tileSide) * level.mosaicScale
-            // Core Graphics image origins are bottom-left; annotations use top-left display points.
-            context.translateBy(x: 0, y: tileLength)
+            // Position cached tiles explicitly. CGContext's implicit tiling can
+            // re-phase to the destination clip, shifting cropped output relative
+            // to the full-screen preview. These origins are display-global.
+            let firstColumn = Int((rect.minX / tileLength).rounded(.down))
+            let pastColumn = Int((rect.maxX / tileLength).rounded(.up))
+            let firstRow = Int((rect.minY / tileLength).rounded(.down))
+            let pastRow = Int((rect.maxY / tileLength).rounded(.up))
             context.scaleBy(x: 1, y: -1)
-            context.draw(tile, in: CGRect(x: 0, y: 0, width: tileLength, height: tileLength), byTiling: true)
+            for row in firstRow..<pastRow {
+                for column in firstColumn..<pastColumn {
+                    context.draw(tile, in: CGRect(
+                        x: CGFloat(column) * tileLength,
+                        y: -CGFloat(row + 1) * tileLength,
+                        width: tileLength, height: tileLength
+                    ))
+                }
+            }
         }
         context.restoreGState()
     }
