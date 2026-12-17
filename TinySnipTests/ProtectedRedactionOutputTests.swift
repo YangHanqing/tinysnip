@@ -120,6 +120,27 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         XCTAssertEqual(cropped, reference)
     }
 
+    func testProtectedOutputDoesNotDependOnLightOrDarkAppearance() throws {
+        let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
+        let input = try makeInput(fixture, protectedPixels: nativeCoverage(in: fixture), useBrightSecret: true)
+        let annotations = [
+            Annotation(kind: .redact(style: .mosaic, level: .light, rect: protected)),
+            Annotation(kind: .redact(style: .blur, level: .medium, rect: overlappingGlass)),
+            Annotation(kind: .redact(style: .solidCover, rect: nearbyGlass))
+        ]
+
+        func render(with name: NSAppearance.Name) throws -> Raster {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            var result: Result<Raster, Error>?
+            appearance.performAsCurrentDrawingAppearance {
+                result = Result { try Raster(composite(input, fixture: fixture, annotations: annotations)) }
+            }
+            return try XCTUnwrap(result).get()
+        }
+
+        XCTAssertEqual(try render(with: .aqua), try render(with: .darkAqua))
+    }
+
     func testPNGFileAndNamedPasteboardRepresentationsUseIdenticalProtectedPixels() throws {
         let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
         let protectedPixels = nativeCoverage(in: fixture)
