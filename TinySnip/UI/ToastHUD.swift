@@ -23,6 +23,15 @@ enum ToastHUD {
         }
     }
 
+    static func showCaptureNotice(_ message: String, on screen: NSScreen?) {
+        presentPanel(
+            on: screen, ignoresMouseEvents: true, duration: 2.5,
+            level: NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        ) {
+            ToastPillView(message: message, isWarning: true)
+        }
+    }
+
     static func showOCRResult(
         on screen: NSScreen? = nil,
         showTranslate: Bool,
@@ -62,6 +71,7 @@ enum ToastHUD {
         on screen: NSScreen?,
         ignoresMouseEvents: Bool,
         duration: TimeInterval,
+        level: NSWindow.Level = .statusBar,
         @ViewBuilder content: () -> Content
     ) {
         dismiss()
@@ -84,7 +94,7 @@ enum ToastHUD {
             backing: .buffered,
             defer: false
         )
-        panel.level = .statusBar
+        panel.level = level
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -137,11 +147,12 @@ enum ToastHUD {
 
 private struct ToastPillView: View {
     let message: String
+    var isWarning = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Color(nsColor: NSColor(srgbRed: 0.06, green: 0.72, blue: 0.48, alpha: 1)))
+            Image(systemName: isWarning ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                .foregroundStyle(isWarning ? Color.orange : Color(nsColor: NSColor(srgbRed: 0.06, green: 0.72, blue: 0.48, alpha: 1)))
                 .font(.system(size: 16, weight: .semibold))
             Text(message)
                 .font(.system(size: 13.5, weight: .medium))

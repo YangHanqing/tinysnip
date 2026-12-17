@@ -14,7 +14,8 @@ final class CaptureCoordinator {
     }
 
     private var activeSessions: [ActiveDisplaySession] = []
-    private var isStarting = false
+    private let captureStartup = CaptureStartup<DisplayCaptureResult>()
+    private var isShowingCaptureAlert = false
     private var isShowingSavePanel = false
     private(set) var isCapturing = false
     private var activeOCRTask: Task<Void, Never>?
@@ -23,64 +24,74 @@ final class CaptureCoordinator {
     private var activeOCRStage: OCRStage = .recognizing
 
     func startInteractiveCapture() {
-        ToastHUD.dismiss()
-        guard !isStarting, !isShowingSavePanel else { return }
-        if isCapturing {
-            cancelAll()
-            return
-        }
-        guard ScreenCapturePermission.hasAccess else {
-            _ = ScreenCapturePermission.requestAccess()
-            PermissionGuide.present { [weak self] in
-                self?.startInteractiveCapture()
-            }
-            return
-        }
-
-        isStarting = true
-        let initialMouse = NSEvent.mouseLocation
-        Task { @MainActor in
-            do {
-                let snapshots = try await ScreenCapturer.captureAllDisplays()
-                presentInteractiveSessions(snapshots: snapshots, initialMouse: initialMouse)
-                isStarting = false
-            } catch {
-                isStarting = false
-                handleCaptureError(error, onRetry: startInteractiveCapture)
-            }
-        }
+        startCapture(currentScreen: false)
     }
 
     func startCurrentScreenCapture() {
+        startCapture(currentScreen: true)
+    }
+
+    private func startCapture(currentScreen: Bool) {
         ToastHUD.dismiss()
-        guard !isStarting, !isShowingSavePanel else { return }
-        if isCapturing {
-            cancelAll()
-        }
-        guard ScreenCapturePermission.hasAccess else {
-            _ = ScreenCapturePermission.requestAccess()
-            PermissionGuide.present { [weak self] in
-                self?.startCurrentScreenCapture()
-            }
+        guard !isShowingSavePanel, !isShowingCaptureAlert else { return }
+        if captureStartup.isStarting {
+            captureStartup.cancel()
             return
         }
+        if isCapturing {
+            cancelAll()
+            if !currentScreen { return }
+        }
 
-        isStarting = true
-        // Capture mouse location immediately at command trigger time.
         let triggerMouse = NSEvent.mouseLocation
-        Task { @MainActor in
-            do {
-                let snapshot = try await ScreenCapturer.captureDisplay(containing: triggerMouse)
-                presentFullScreenEditingSession(snapshot: snapshot)
-                isStarting = false
-            } catch {
-                isStarting = false
-                handleCaptureError(error, onRetry: startCurrentScreenCapture)
+        let adapter = ScreenCapturer.system
+        let onRetry: @MainActor () -> Void = { [weak self] in self?.startCapture(currentScreen: currentScreen) }
+
+        do {
+            let request = try ScreenCapturer.prepare(point: currentScreen ? triggerMouse : nil, using: adapter)
+            if !ScreenCapturePermission.hasAccess {
+                isShowingCaptureAlert = true
+                _ = ScreenCapturePermission.requestAccess()
+                isShowingCaptureAlert = false
+                guard ScreenCapturePermission.hasAccess else {
+                    handleCaptureError(ScreenCaptureError.permissionDenied, onRetry: onRetry)
+                    return
+                }
             }
+
+            try captureStartup.start({
+                try await ScreenCapturer.capture(request, using: adapter)
+            }, completion: { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(let captured):
+                    guard adapter.layout() == request.layout else {
+                        self.handleCaptureError(ScreenCaptureError.displayLayoutChanged, onRetry: onRetry)
+                        return
+                    }
+                    if currentScreen {
+                        guard let snapshot = captured.snapshots.first else { return }
+                        self.presentFullScreenEditingSession(snapshot: snapshot)
+                    } else {
+                        self.presentInteractiveSessions(snapshots: captured.snapshots, initialMouse: triggerMouse)
+                        if captured.missedDisplayCount > 0, let visible = captured.snapshots.first {
+                            ToastHUD.showCaptureNotice(
+                                String(localized: "部分显示器未能截图，可继续使用已捕获的屏幕。"),
+                                on: self.screenForDisplay(visible.displayID)
+                            )
+                        }
+                    }
+                case .failure(let error):
+                    self.handleCaptureError(error, onRetry: onRetry)
+                }
+            })
+        } catch {
+            handleCaptureError(error, onRetry: onRetry)
         }
     }
 
     func cancelAll() {
+        captureStartup.cancel()
         cancelActiveOCR(clearProgressBanner: false)
         isCapturing = false
         for entry in activeSessions {
@@ -702,19 +713,27 @@ final class CaptureCoordinator {
     }
 
     private func handleCaptureError(_ error: Error, onRetry: @escaping @MainActor () -> Void) {
-        if !ScreenCapturePermission.hasAccess {
-            PermissionGuide.present(onRetry: onRetry)
-            return
+        guard !isShowingCaptureAlert else { return }
+        isShowingCaptureAlert = true
+        var permissionDenied = !ScreenCapturePermission.hasAccess
+        if let captureError = error as? ScreenCaptureError, case .permissionDenied = captureError {
+            permissionDenied = true
         }
-        NSApp.activate()
-        let alert = NSAlert()
-        alert.messageText = String(localized: "无法开始截图")
-        alert.informativeText = error.localizedDescription
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: String(localized: "重试"))
-        alert.addButton(withTitle: String(localized: "取消"))
-        if alert.runModal() == .alertFirstButtonReturn {
-            onRetry()
+
+        var retry = false
+        if permissionDenied {
+            PermissionGuide.present { retry = true }
+        } else {
+            NSApp.activate()
+            let alert = NSAlert()
+            alert.messageText = String(localized: "无法开始截图")
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: String(localized: "重试"))
+            alert.addButton(withTitle: String(localized: "取消"))
+            retry = alert.runModal() == .alertFirstButtonReturn
         }
+        isShowingCaptureAlert = false
+        if retry { onRetry() }
     }
 }

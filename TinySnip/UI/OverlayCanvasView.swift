@@ -629,14 +629,8 @@ final class OverlayCanvasView: NSView {
 
         switch mode {
         case .selectingRegion(let start):
-            let raw = CGRect(
-                x: min(start.x, point.x),
-                y: min(start.y, point.y),
-                width: abs(point.x - start.x),
-                height: abs(point.y - start.y)
-            )
-            if hypot(raw.width, raw.height) >= 4 {
-                session.selectionRect = DisplayGeometry.clampedSelectionRect(raw, in: bounds.size)
+            if hypot(point.x - start.x, point.y - start.y) >= 4 {
+                session.selectionRect = DisplayGeometry.anchoredDragRect(from: start, to: point, in: bounds.size)
                 session.hoveredWindowRect = nil
                 needsDisplay = true
             }
@@ -715,13 +709,7 @@ final class OverlayCanvasView: NSView {
                 }
                 rect = window.frameInDisplay
             } else {
-                let raw = CGRect(
-                    x: min(start.x, point.x),
-                    y: min(start.y, point.y),
-                    width: width,
-                    height: height
-                )
-                rect = DisplayGeometry.clampedSelectionRect(raw, in: bounds.size, minSize: 8)
+                rect = DisplayGeometry.anchoredDragRect(from: start, to: point, in: bounds.size)
             }
             session.enterEditing(with: rect)
             actions.onSelectionLocked(snapshot.displayID)

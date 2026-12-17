@@ -1,6 +1,70 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "显示器布局已变化，请重新截图。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The display layout changed. Take the screenshot again."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示器配置已變更，請重新截圖。"
+          }
+        }
+      }
+    },
+    "等待系统截图超时，可以重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The system took too long to capture the screen. Try again."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待系統截圖逾時，可以重試。"
+          }
+        }
+      }
+    },
+    "系统仍在处理此前的截图。请稍后重试；若一直无响应，请重新打开 TinySnip。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS is still processing previous screenshots. Try again shortly. If it stays unresponsive, reopen TinySnip."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統仍在處理先前的截圖。請稍後重試；若仍無回應，請重新開啟 TinySnip。"
+          }
+        }
+      }
+    },
+    "部分显示器未能截图，可继续使用已捕获的屏幕。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some displays could not be captured. You can continue with the screenshots that are available."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分顯示器未能截圖，可繼續使用已擷取的畫面。"
+          }
+        }
+      }
+    },
     "%@ 已被其他应用占用。请换一个快捷键，或退出那个应用。": {
       "localizations": {
         "en": {

@@ -15,6 +15,9 @@ struct DisplaySnapshot: Sendable {
 enum ScreenCaptureError: LocalizedError {
     case permissionDenied
     case displayNotFound
+    case displayLayoutChanged
+    case timedOut
+    case previousRequestsStillFinishing
     case captureFailed(String)
 
     var errorDescription: String? {
@@ -23,99 +26,208 @@ enum ScreenCaptureError: LocalizedError {
             String(localized: "未获得屏幕录制权限。")
         case .displayNotFound:
             String(localized: "未找到可用的显示器。")
+        case .displayLayoutChanged:
+            String(localized: "显示器布局已变化，请重新截图。")
+        case .timedOut:
+            String(localized: "等待系统截图超时，可以重试。")
+        case .previousRequestsStillFinishing:
+            String(localized: "系统仍在处理此前的截图。请稍后重试；若一直无响应，请重新打开 TinySnip。")
         case .captureFailed(let detail):
             String(localized: "屏幕截取失败：\(detail)")
         }
     }
 }
 
+struct CaptureDisplay: Equatable {
+    let id: CGDirectDisplayID
+    let frame: CGRect
+    let scale: CGFloat
+}
+
+struct CaptureDisplayLayout: Equatable {
+    let generation: UInt64
+    let displays: [CaptureDisplay]
+}
+
+struct CaptureScreenRequest {
+    let layout: CaptureDisplayLayout
+    let targets: [CaptureDisplay]
+}
+
+struct DisplayCaptureResult {
+    let snapshots: [DisplaySnapshot]
+    let missedDisplayCount: Int
+}
+
+/// Isolates the system APIs from the capture policy so failure order and display
+/// changes can be tested without reading the screen or requesting permission.
+struct ScreenCaptureAdapter {
+    let layout: @MainActor () -> CaptureDisplayLayout
+    let hasAccess: @MainActor () -> Bool
+    let windows: @MainActor (CaptureDisplay, CaptureDisplayLayout) -> [CapturableWindow]
+    let imageSource: @MainActor () async throws -> CaptureImageSource
+}
+
+struct CaptureImageSource {
+    let displayIDs: Set<CGDirectDisplayID>
+    let capture: @MainActor (CaptureDisplay) async throws -> CGImage
+}
+
+@MainActor
 enum ScreenCapturer {
-    @MainActor
-    static func captureAllDisplays() async throws -> [DisplaySnapshot] {
-        let screens = NSScreen.screens
-        guard !screens.isEmpty else { throw ScreenCaptureError.displayNotFound }
-        return try await capture(screens: screens)
-    }
+    static let system = SystemScreenCaptureAdapter().adapter
 
-    @MainActor
-    static func captureDisplay(containing point: CGPoint) async throws -> DisplaySnapshot {
-        let screens = NSScreen.screens
-        let target = screens.first { $0.frame.contains(point) } ?? NSScreen.main ?? screens.first
-        guard let target else { throw ScreenCaptureError.displayNotFound }
-        let snapshots = try await capture(screens: [target])
-        guard let first = snapshots.first else { throw ScreenCaptureError.displayNotFound }
-        return first
-    }
-
-    @MainActor
-    private static func capture(screens: [NSScreen]) async throws -> [DisplaySnapshot] {
-        let primaryHeight = primaryDisplayHeight(from: NSScreen.screens)
-        let screenSpecs: [(displayID: CGDirectDisplayID, frame: CGRect, scale: CGFloat, windows: [CapturableWindow])] = screens.compactMap { screen in
-            guard let id = screen.displayID else { return nil }
-            let windows = WindowInspector.windowsOnScreen(screenFrame: screen.frame, primaryDisplayHeight: primaryHeight)
-            return (id, screen.frame, screen.backingScaleFactor, windows)
+    /// Resolve the display ID from the trigger point before any suspension.
+    /// A missing target is an error, not an invitation to capture another screen.
+    static func prepare(
+        point: CGPoint?,
+        using adapter: ScreenCaptureAdapter
+    ) throws -> CaptureScreenRequest {
+        let layout = adapter.layout()
+        let targets: [CaptureDisplay]
+        if let point {
+            guard let target = layout.displays.first(where: { $0.frame.contains(point) }) else {
+                throw ScreenCaptureError.displayNotFound
+            }
+            targets = [target]
+        } else {
+            targets = layout.displays
         }
-        guard !screenSpecs.isEmpty else { throw ScreenCaptureError.displayNotFound }
+        guard !targets.isEmpty else { throw ScreenCaptureError.displayNotFound }
+        return CaptureScreenRequest(layout: layout, targets: targets)
+    }
 
-        let content: SCShareableContent
+    static func capture(
+        _ request: CaptureScreenRequest,
+        using adapter: ScreenCaptureAdapter
+    ) async throws -> DisplayCaptureResult {
+        func checkCurrent() throws {
+            try Task.checkCancellation()
+            guard adapter.layout() == request.layout else { throw ScreenCaptureError.displayLayoutChanged }
+        }
+
+        try checkCurrent()
+        let source: CaptureImageSource
         do {
-            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            source = try await adapter.imageSource()
         } catch {
-            throw ScreenCaptureError.captureFailed(error.localizedDescription)
+            try Task.checkCancellation()
+            let failure = captureError(error, using: adapter)
+            if case .permissionDenied = failure { throw failure }
+            try checkCurrent()
+            throw failure
         }
-
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let ownApps = content.applications.filter { $0.processID == ownPID }
-        let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
+        try checkCurrent()
 
         var snapshots: [DisplaySnapshot] = []
-        for spec in screenSpecs {
-            guard let scDisplay = content.displays.first(where: { $0.displayID == spec.displayID }) else {
+        var firstFailure: ScreenCaptureError?
+        for target in request.targets {
+            try checkCurrent()
+            guard source.displayIDs.contains(target.id) else {
+                firstFailure = firstFailure ?? .displayNotFound
                 continue
             }
-            let filter: SCContentFilter
-            if !ownApps.isEmpty {
-                filter = SCContentFilter(display: scDisplay, excludingApplications: ownApps, exceptingWindows: [])
-            } else {
-                filter = SCContentFilter(display: scDisplay, excludingWindows: ownWindows)
-            }
-
-            let config = SCStreamConfiguration()
-            config.width = max(1, Int((spec.frame.width * spec.scale).rounded()))
-            config.height = max(1, Int((spec.frame.height * spec.scale).rounded()))
-            config.showsCursor = false
-            config.capturesAudio = false
-
+            let windows = adapter.windows(target, request.layout)
+            let image: CGImage
             do {
-                let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-                snapshots.append(DisplaySnapshot(
-                    displayID: spec.displayID,
-                    screenFrame: spec.frame,
-                    backingScaleFactor: spec.scale,
-                    cgImage: image,
-                    windows: spec.windows
-                ))
+                image = try await source.capture(target)
             } catch {
-                throw ScreenCaptureError.captureFailed(error.localizedDescription)
+                try Task.checkCancellation()
+                let failure = captureError(error, using: adapter)
+                if case .permissionDenied = failure { throw failure }
+                try checkCurrent()
+                firstFailure = firstFailure ?? failure
+                continue
             }
+            try checkCurrent()
+            snapshots.append(DisplaySnapshot(
+                displayID: target.id,
+                screenFrame: target.frame,
+                backingScaleFactor: target.scale,
+                cgImage: image,
+                windows: windows
+            ))
         }
-        guard !snapshots.isEmpty else { throw ScreenCaptureError.displayNotFound }
-        return snapshots
+        try checkCurrent()
+        guard !snapshots.isEmpty else { throw firstFailure ?? .displayNotFound }
+        return DisplayCaptureResult(
+            snapshots: snapshots,
+            missedDisplayCount: request.targets.count - snapshots.count
+        )
     }
 
-    private static func primaryDisplayHeight(from screens: [NSScreen]) -> CGFloat {
-        if let primary = screens.first(where: { $0.frame.origin == .zero }) {
-            return primary.frame.height
+    private static func captureError(_ error: Error, using adapter: ScreenCaptureAdapter) -> ScreenCaptureError {
+        if let error = error as? ScreenCaptureError { return error }
+        if (error as? SCStreamError)?.code == .userDeclined || !adapter.hasAccess() {
+            return .permissionDenied
         }
-        return screens.first?.frame.height ?? 0
+        return .captureFailed(error.localizedDescription)
     }
 }
 
-private extension NSScreen {
-    var displayID: CGDirectDisplayID? {
-        guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
-            return nil
+@MainActor
+private final class SystemScreenCaptureAdapter {
+    private var generation: UInt64 = 0
+
+    init() {
+        // This adapter lives for the app's lifetime. Both notifications enter
+        // on the main queue, along with request creation and validation.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.generation &+= 1 }
         }
-        return CGDirectDisplayID(number.uint32Value)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.generation &+= 1 }
+        }
+    }
+
+    var adapter: ScreenCaptureAdapter {
+        ScreenCaptureAdapter(
+            layout: { self.layout() },
+            hasAccess: { ScreenCapturePermission.hasAccess },
+            windows: { target, layout in
+                let primary = layout.displays.first { $0.frame.origin == .zero } ?? layout.displays.first
+                return WindowInspector.windowsOnScreen(
+                    screenFrame: target.frame, primaryDisplayHeight: primary?.frame.height ?? 0
+                )
+            },
+            imageSource: {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                let ownPID = ProcessInfo.processInfo.processIdentifier
+                let ownApps = content.applications.filter { $0.processID == ownPID }
+                let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
+                let displays = content.displays
+                return CaptureImageSource(
+                    displayIDs: Set(displays.map(\.displayID)),
+                    capture: { target in
+                        guard let display = displays.first(where: { $0.displayID == target.id }) else {
+                            throw ScreenCaptureError.displayNotFound
+                        }
+                        let filter = ownApps.isEmpty
+                            ? SCContentFilter(display: display, excludingWindows: ownWindows)
+                            : SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+                        let config = SCStreamConfiguration()
+                        config.width = max(1, Int((target.frame.width * target.scale).rounded()))
+                        config.height = max(1, Int((target.frame.height * target.scale).rounded()))
+                        config.showsCursor = false
+                        config.capturesAudio = false
+                        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+                    }
+                )
+            }
+        )
+    }
+
+    private func layout() -> CaptureDisplayLayout {
+        let specs = NSScreen.screens.compactMap { screen -> CaptureDisplay? in
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
+                return nil
+            }
+            return CaptureDisplay(id: number.uint32Value, frame: screen.frame, scale: screen.backingScaleFactor)
+        }
+        return CaptureDisplayLayout(generation: generation, displays: specs)
     }
 }

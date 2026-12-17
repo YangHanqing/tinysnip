@@ -53,6 +53,26 @@ enum DisplayGeometry {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
+    /// Clip the pointer endpoint first; clamping the size of an unbounded
+    /// rectangle would slide its fixed drag anchor away from the mouse-down.
+    static func anchoredDragRect(from start: CGPoint, to end: CGPoint, in size: CGSize) -> CGRect {
+        func clip(_ point: CGPoint) -> CGPoint {
+            CGPoint(
+                x: max(0, min(size.width, point.x)),
+                y: max(0, min(size.height, point.y))
+            )
+        }
+        let anchor = clip(start)
+        let endpoint = clip(end)
+        let rect = CGRect(
+            x: min(anchor.x, endpoint.x),
+            y: min(anchor.y, endpoint.y),
+            width: abs(anchor.x - endpoint.x),
+            height: abs(anchor.y - endpoint.y)
+        )
+        return clampedSelectionRect(rect, in: size, minSize: 8)
+    }
+
     /// Clamps a selection rectangle within `[0, displaySize]` while preserving at least `minSize`.
     static func clampedSelectionRect(_ rect: CGRect, in displaySize: CGSize, minSize: CGFloat = 4) -> CGRect {
         let std = rect.standardized
