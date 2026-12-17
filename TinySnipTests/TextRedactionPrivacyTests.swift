@@ -101,8 +101,14 @@ final class TextRedactionPrivacyTests: XCTestCase {
             annotations: [Annotation(kind: .redact(style: .solidCover, rect: frame.insetBy(dx: 2, dy: 2))),
                           Annotation(kind: .redact(style: .mosaic, rect: frame))], effectCache: cache
         ))
+        let patternOnly = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
+            baseImage: base, displaySize: frame.size, selectionRect: frame,
+            annotations: [Annotation(kind: .redact(style: .mosaic, rect: frame))], effectCache: cache
+        ))
         XCTAssertEqual(rgba(in: rendered, x: 4, y: 4), [0, 0, 0, 255])
-        XCTAssertEqual(rgba(in: rendered, x: 0, y: 0), [255, 255, 255, 255], "Check that the overlapping effect actually ran")
+        let outsideSolid = rgba(in: rendered, x: 0, y: 0)
+        XCTAssertEqual(outsideSolid, rgba(in: patternOnly, x: 0, y: 0))
+        XCTAssertNotEqual(outsideSolid, [255, 255, 255, 255], "Check that the opaque pattern actually ran")
     }
 
     private func syntheticBrightImage() throws -> CGImage {

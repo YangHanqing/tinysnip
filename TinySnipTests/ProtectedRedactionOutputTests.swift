@@ -120,6 +120,43 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         XCTAssertEqual(cropped, reference)
     }
 
+    func testPreviewClipKeepsTilePhaseAtFractionalCropEdges() throws {
+        let size = CGSize(width: 312, height: 135)
+        let frame = CGRect(origin: .zero, size: size)
+        let selection = CGRect(x: 20.22, y: 40.89, width: 260.72, height: 61.37)
+        let mask = CGRect(x: 20.34, y: 41.27, width: 254.11, height: 57.66)
+        for fixture in [
+            NativeSize(width: 312, height: 135, backingScale: 1),
+            NativeSize(width: 624, height: 270, backingScale: 2),
+            NativeSize(width: 590, height: 251, backingScale: 2)
+        ] {
+            let source = try makeInput(fixture, protectedPixels: .zero, useBrightSecret: false)
+            let cache = EffectImageCache(baseImage: source, displayScale: fixture.backingScale)
+            let crop = DisplayGeometry.localRectToPixelRect(selection, displaySize: size, imagePixelSize: fixture.size)
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            for level in RedactLevel.allCases {
+                let annotations = [Annotation(kind: .redact(style: .mosaic, level: level, rect: mask))]
+                let preview = try XCTUnwrap(CGContext(
+                    data: nil, width: fixture.width, height: fixture.height, bitsPerComponent: 8,
+                    bytesPerRow: fixture.width * 4, space: space, bitmapInfo: Self.bitmapInfo.rawValue
+                ))
+                preview.translateBy(x: 0, y: fixture.size.height)
+                preview.scaleBy(x: fixture.size.width / size.width, y: -fixture.size.height / size.height)
+                preview.interpolationQuality = .high
+                AnnotationRenderer.drawCGImage(source, in: frame, flippedContext: preview)
+                AnnotationRenderer.clipToExportSelection(
+                    selectionRect: selection, in: preview, displaySize: size, imagePixelSize: fixture.size
+                )
+                AnnotationRenderer.drawAnnotations(annotations, in: preview, displaySize: size, effectCache: cache)
+                let previewCrop = try XCTUnwrap(preview.makeImage()?.cropping(to: crop))
+                let exported = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
+                    baseImage: source, displaySize: size, selectionRect: selection, annotations: annotations, effectCache: cache
+                ))
+                XCTAssertEqual(try Raster(previewCrop), try Raster(exported), "\(fixture.size) \(level)")
+            }
+        }
+    }
+
     func testProtectedOutputDoesNotDependOnLightOrDarkAppearance() throws {
         let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
         let input = try makeInput(fixture, protectedPixels: nativeCoverage(in: fixture), useBrightSecret: true)
