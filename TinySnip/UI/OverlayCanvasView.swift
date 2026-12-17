@@ -302,7 +302,12 @@ final class OverlayCanvasView: NSView {
         // 4. Annotations clipped to selectionRect
         if session.phase == .editing, session.selectionRect.width >= 1, session.selectionRect.height >= 1 {
             context.saveGState()
-            context.clip(to: session.selectionRect)
+            AnnotationRenderer.clipToExportSelection(
+                session.selectionRect,
+                in: context,
+                displaySize: snapshot.displaySize,
+                imagePixelSize: snapshot.pixelSize
+            )
             var items = session.annotations
             if let editingID = activeTextID {
                 items.removeAll { $0.id == editingID }
