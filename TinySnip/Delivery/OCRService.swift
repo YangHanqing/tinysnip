@@ -229,26 +229,44 @@ enum OCRService {
     /// Converts Vision normalized bottom-left text bounding boxes into flipped display-point
     /// redaction rects, padded for glyph coverage, merged for adjacent same-line fragments,
     /// and filtered against existing redactions.
+    struct TextRedactionPlan: Equatable {
+        let rects: [CGRect]
+        let coversRecognizedLines: Bool
+    }
+
     static func textRedactionRects(
         from lines: [RecognizedLine],
         croppedDisplayRect: CGRect,
         selectionRect: CGRect,
         existingRedactions: [CGRect] = []
     ) -> [CGRect] {
+        textRedactionPlan(from: lines, croppedDisplayRect: croppedDisplayRect,
+                          selectionRect: selectionRect, existingRedactions: existingRedactions).rects
+    }
+
+    static func textRedactionPlan(
+        from lines: [RecognizedLine],
+        croppedDisplayRect: CGRect,
+        selectionRect: CGRect,
+        existingRedactions: [CGRect] = []
+    ) -> TextRedactionPlan {
         guard croppedDisplayRect.width > 0, croppedDisplayRect.height > 0,
               selectionRect.width >= 4, selectionRect.height >= 4 else {
-            return []
+            return TextRedactionPlan(rects: [], coversRecognizedLines: false)
         }
 
+        // Crop edges were rounded to whole native pixels; allow at most one point.
+        let cropRoundingTolerance = selectionRect.insetBy(dx: -1, dy: -1)
         let candidates: [CGRect] = lines.compactMap { line in
             let box = line.boundingBox
+            guard box.minX.isFinite, box.minY.isFinite, box.width.isFinite, box.height.isFinite else { return nil }
             let rawRect = CGRect(
                 x: croppedDisplayRect.minX + box.minX * croppedDisplayRect.width,
                 y: croppedDisplayRect.minY + (1.0 - box.maxY) * croppedDisplayRect.height,
                 width: box.width * croppedDisplayRect.width,
                 height: box.height * croppedDisplayRect.height
             )
-            guard rawRect.width >= 2, rawRect.height >= 2 else { return nil }
+            guard rawRect.width >= 2, rawRect.height >= 2, cropRoundingTolerance.contains(rawRect) else { return nil }
             let padX = max(2.0, rawRect.height * 0.14)
             let padY = max(1.5, rawRect.height * 0.10)
             let padded = rawRect.insetBy(dx: -padX, dy: -padY).intersection(selectionRect)
@@ -271,15 +289,10 @@ enum OCRService {
         let existingNormalized = existingRedactions
             .map(\.standardized)
             .filter { $0.width >= 1 && $0.height >= 1 }
-        return merged.filter { candidate in
-            let candidateArea = candidate.width * candidate.height
-            guard candidateArea > 0 else { return false }
-            return !existingNormalized.contains { existing in
-                let overlap = candidate.intersection(existing)
-                guard !overlap.isNull else { return false }
-                return (overlap.width * overlap.height) / candidateArea >= 0.85
-            }
+        let uncovered = merged.filter { candidate in
+            !existingNormalized.contains { $0.contains(candidate) }
         }
+        return TextRedactionPlan(rects: uncovered, coversRecognizedLines: !lines.isEmpty && candidates.count == lines.count)
     }
 
     private static func groupRectRows(_ rects: [CGRect]) -> [[CGRect]] {

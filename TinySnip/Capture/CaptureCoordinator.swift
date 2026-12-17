@@ -231,8 +231,14 @@ final class CaptureCoordinator {
         activeSessions.first { $0.snapshot.displayID == displayID }
     }
 
+    private func allowImageDelivery(_ entry: ActiveDisplaySession) -> Bool {
+        guard entry.state.imageDeliveryBlockedByRedaction else { return true }
+        entry.canvas.refreshToolbarLayout()
+        return false
+    }
+
     private func performCopyImage(displayID: CGDirectDisplayID) {
-        guard !isShowingSavePanel, let entry = entry(for: displayID) else { return }
+        guard !isShowingSavePanel, let entry = entry(for: displayID), allowImageDelivery(entry) else { return }
         cancelActiveOCR(clearProgressBanner: true)
         entry.canvas.commitActiveTextEditing()
         guard let image = AnnotationRenderer.renderCompositeImage(
@@ -259,7 +265,7 @@ final class CaptureCoordinator {
     }
 
     private func performSavePNG(displayID: CGDirectDisplayID) {
-        guard !isShowingSavePanel, let entry = entry(for: displayID) else { return }
+        guard !isShowingSavePanel, let entry = entry(for: displayID), allowImageDelivery(entry) else { return }
         cancelActiveOCR(clearProgressBanner: true)
         entry.canvas.commitActiveTextEditing()
 
@@ -319,7 +325,8 @@ final class CaptureCoordinator {
     }
 
     private func performCopyOCRText(displayID: CGDirectDisplayID) {
-        guard !isShowingSavePanel, let entry = entry(for: displayID), !entry.state.isBusyWithOCR else { return }
+        guard !isShowingSavePanel, let entry = entry(for: displayID), !entry.state.isBusyWithOCR,
+              allowImageDelivery(entry) else { return }
         entry.canvas.commitActiveTextEditing()
 
         let state = entry.state
@@ -367,10 +374,14 @@ final class CaptureCoordinator {
 
         let state = entry.state
         let selectionRect = state.selectionRect
-        let target = region.standardized.intersection(selectionRect.standardized)
-        guard target.width >= 4, target.height >= 4 else {
+        // A retry uses the original display-space region; an edit or a second drag
+        // cannot implicitly replace a previous unmet redaction intent.
+        let target = state.textRedactRequestRect == region
+            ? region : region.standardized.intersection(selectionRect.standardized)
+        guard target.width >= 4, target.height >= 4, state.beginTextRedaction(in: target) else {
             state.textRedactMarquee = nil
             entry.canvas.needsDisplay = true
+            entry.canvas.refreshToolbarLayout()
             return
         }
 
@@ -385,8 +396,7 @@ final class CaptureCoordinator {
         )
         guard pixelRect.width > 0, pixelRect.height > 0, let cropped = baseImage.cropping(to: pixelRect) else {
             state.textRedactMarquee = nil
-            state.textRedactRequestRect = target
-            state.statusMessage = StatusBanner(message: String(localized: "无法准备识别区域，请重试"), isError: true, retryAction: .redactText)
+            state.markTextRedactionUnresolved(String(localized: "无法准备打码区域；可重试或整块遮盖。"))
             entry.canvas.needsDisplay = true
             entry.canvas.refreshToolbarLayout()
             return
@@ -401,7 +411,6 @@ final class CaptureCoordinator {
             height: pixelRect.height / scaleY
         )
 
-        state.textRedactRequestRect = target
         state.textRedactMarquee = target
         entry.canvas.needsDisplay = true
 
@@ -455,9 +464,9 @@ final class CaptureCoordinator {
         annotations: [Annotation],
         retryAction: StatusRetryAction
     ) -> ActiveDisplaySession? {
+        guard activeOCRToken == token else { return nil }
         ocrProgressHintTask?.cancel()
         ocrProgressHintTask = nil
-        guard activeOCRToken == token else { return nil }
         activeOCRToken = nil
         activeOCRTask = nil
         activeOCRStage = .recognizing
@@ -471,11 +480,12 @@ final class CaptureCoordinator {
 
         guard state.selectionRect == selectionRect, state.annotations == annotations, !state.isEditingText,
               state.draftAnnotation == nil else {
-            state.statusMessage = StatusBanner(
-                message: String(localized: "截图已修改，请重新识别"),
-                isError: false,
-                retryAction: retryAction
-            )
+            if retryAction == .redactText {
+                state.markTextRedactionUnresolved(String(localized: "截图已修改，未完成打码；可重试或整块遮盖。"))
+            } else {
+                state.statusMessage = StatusBanner(message: String(localized: "截图已修改，请重新识别"),
+                                                   isError: false, retryAction: retryAction)
+            }
             currentEntry.canvas.refreshToolbarLayout()
             return nil
         }
@@ -566,42 +576,36 @@ final class CaptureCoordinator {
                 guard case let .redact(_, _, rect) = annotation.kind else { return nil }
                 return rect
             }
-            let rects = OCRService.textRedactionRects(
+            let plan = OCRService.textRedactionPlan(
                 from: lines,
                 croppedDisplayRect: croppedDisplayRect,
                 selectionRect: clipRect,
                 existingRedactions: existingRedactions
             )
-            if rects.isEmpty {
-                state.statusMessage = StatusBanner(
-                    message: String(localized: "已定位的文字区域均已打码"),
-                    isError: false
-                )
-                currentEntry.canvas.refreshToolbarLayout()
-                return
+            if plan.coversRecognizedLines {
+                let newAnnotations = plan.rects.map {
+                    Annotation(kind: .redact(
+                        style: state.selectedRedactStyle,
+                        level: state.selectedRedactLevel,
+                        rect: $0
+                    ))
+                }
+                state.commitAnnotations(newAnnotations)
+                // OCR cannot know which text it missed. Require visual review even
+                // when all observed lines were mapped or were already covered.
+                state.requestTextRedactionReview()
+                currentEntry.canvas.needsDisplay = true
+            } else {
+                state.markTextRedactionUnresolved(String(localized: "部分文字无法可靠遮盖；可重试或整块遮盖。"))
             }
-            let newAnnotations = rects.map {
-                Annotation(kind: .redact(
-                    style: state.selectedRedactStyle,
-                    level: state.selectedRedactLevel,
-                    rect: $0
-                ))
-            }
-            state.commitAnnotations(newAnnotations)
-            currentEntry.canvas.needsDisplay = true
-            currentEntry.canvas.refreshToolbarLayout()
         case .noTextFound:
-            state.statusMessage = StatusBanner(
-                message: String(localized: "框内未识别到文字，可重新框选后重试"),
-                isError: true,
-                retryAction: .redactText
-            )
-            currentEntry.canvas.refreshToolbarLayout()
+            state.markTextRedactionUnresolved(String(localized: "未识别到文字；可重试或整块遮盖。"))
         case .cancelled:
-            clearProgressBannerIfNeeded(state: state, canvas: currentEntry.canvas)
-        case .failed(let error):
-            showOCRErrorBanner(error, state: state, canvas: currentEntry.canvas, retryAction: .redactText)
+            state.markTextRedactionUnresolved(String(localized: "识别已取消，尚未打码；可重试或整块遮盖。"))
+        case .failed:
+            state.markTextRedactionUnresolved(String(localized: "未完成文字打码；可重试或整块遮盖。"))
         }
+        currentEntry.canvas.refreshToolbarLayout()
     }
 
     private func showOCRNoTextBanner(state: CaptureSessionState, canvas: OverlayCanvasView, retryAction: StatusRetryAction) {
@@ -640,7 +644,7 @@ final class CaptureCoordinator {
         guard activeOCRToken == token else { return }
         activeOCRStage = stage
         guard let currentEntry = entry(for: displayID) else { return }
-        guard currentEntry.state.statusMessage?.isProgress == true else { return }
+        guard currentEntry.state.visibleStatusBanner?.isProgress == true else { return }
         currentEntry.state.statusMessage = ocrProgressBanner(for: stage)
         currentEntry.canvas.refreshToolbarLayout()
     }
@@ -676,6 +680,7 @@ final class CaptureCoordinator {
             }
             if entry.state.isRedactingText {
                 entry.state.isRedactingText = false
+                entry.state.markTextRedactionUnresolved(String(localized: "识别已取消，尚未打码；可重试或整块遮盖。"))
             }
             if entry.state.textRedactMarquee != nil {
                 entry.state.textRedactMarquee = nil

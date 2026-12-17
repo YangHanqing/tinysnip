@@ -52,18 +52,20 @@ enum ShapeKind: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum RedactStyle: String, CaseIterable, Identifiable, Sendable {
-    case blur, mosaic
+    case blur, mosaic, solidCover
     var id: String { rawValue }
     var title: String {
         switch self {
         case .blur: String(localized: "毛玻璃")
         case .mosaic: String(localized: "马赛克")
+        case .solidCover: String(localized: "实色遮盖")
         }
     }
     var systemImage: String {
         switch self {
         case .blur: "aqi.medium"
         case .mosaic: "squareshape.split.3x3"
+        case .solidCover: "square.fill"
         }
     }
 }

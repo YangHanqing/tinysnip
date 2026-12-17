@@ -145,6 +145,11 @@ final class OverlayCanvasView: NSView {
                     }
                 case .copyImage: self.actions.onCopyImage(self.snapshot.displayID)
                 case .savePNG: self.actions.onSavePNG(self.snapshot.displayID)
+                case .approveTextRedaction, .coverTextRedactionRegion, .discardTextRedaction:
+                    if self.session.resolveTextRedaction(retry) {
+                        self.needsDisplay = true
+                        self.refreshToolbarLayout()
+                    }
                 }
             },
             onLayoutChange: { [weak self] in

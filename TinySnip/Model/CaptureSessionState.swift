@@ -11,6 +11,9 @@ enum StatusRetryAction: Equatable, Sendable {
     case redactText
     case copyImage
     case savePNG
+    case approveTextRedaction
+    case coverTextRedactionRegion
+    case discardTextRedaction
 }
 
 struct StatusBanner: Equatable, Sendable {
@@ -19,20 +22,34 @@ struct StatusBanner: Equatable, Sendable {
     var isProgress: Bool
     var canCancelOCR: Bool
     let retryAction: StatusRetryAction?
+    let additionalActions: [StatusRetryAction]
 
     init(
         message: String,
         isError: Bool,
         isProgress: Bool = false,
         canCancelOCR: Bool = false,
-        retryAction: StatusRetryAction? = nil
+        retryAction: StatusRetryAction? = nil,
+        additionalActions: [StatusRetryAction] = []
     ) {
         self.message = message
         self.isError = isError
         self.isProgress = isProgress
         self.canCancelOCR = canCancelOCR
         self.retryAction = retryAction
+        self.additionalActions = additionalActions
     }
+}
+
+struct TextRedactionRequest: Equatable, Sendable {
+    enum Stage: Equatable, Sendable {
+        case recognizing
+        case unresolved(String)
+        case needsReview
+    }
+
+    let region: CGRect
+    var stage: Stage
 }
 
 @MainActor
@@ -79,8 +96,9 @@ final class CaptureSessionState {
     private(set) var liveRedactTargetIDs: [UUID] = []
     /// Dashed box shown while dragging or recognizing a text-only redaction.
     var textRedactMarquee: CGRect?
-    /// Last text-only region, reused by the status banner retry action.
-    var textRedactRequestRect: CGRect?
+    /// An unfulfilled privacy intent survives OCR failure, cancellation, or edits.
+    private(set) var textRedactionRequest: TextRedactionRequest?
+    var textRedactRequestRect: CGRect? { textRedactionRequest?.region }
 
     var annotations: [Annotation] = []
     var selectedAnnotationID: UUID?
@@ -93,6 +111,66 @@ final class CaptureSessionState {
     var statusMessage: StatusBanner?
 
     var isBusyWithOCR: Bool { isRunningOCR || isRedactingText }
+
+    var imageDeliveryBlockedByRedaction: Bool {
+        textRedactionRequest != nil || (redactTextOnly && textRedactMarquee != nil)
+    }
+
+    var visibleStatusBanner: StatusBanner? {
+        guard let request = textRedactionRequest else { return statusMessage }
+        switch request.stage {
+        case .recognizing:
+            let message = statusMessage.flatMap { $0.isProgress ? $0.message : nil }
+                ?? String(localized: "正在识别待打码文字…")
+            return StatusBanner(message: message, isError: false, isProgress: true, canCancelOCR: true)
+        case .unresolved(let message):
+            return StatusBanner(message: message, isError: true, retryAction: .redactText,
+                                additionalActions: [.coverTextRedactionRegion, .discardTextRedaction])
+        case .needsReview:
+            return StatusBanner(message: String(localized: "请检查是否有漏识别的文字，再复制或保存。"), isError: false,
+                                additionalActions: [.approveTextRedaction, .coverTextRedactionRegion])
+        }
+    }
+
+    /// A new region cannot replace an unresolved region. Only retrying that region is allowed.
+    @discardableResult
+    func beginTextRedaction(in region: CGRect) -> Bool {
+        if let request = textRedactionRequest {
+            guard request.region == region, case .unresolved = request.stage else { return false }
+        }
+        textRedactionRequest = TextRedactionRequest(region: region, stage: .recognizing)
+        return true
+    }
+
+    func markTextRedactionUnresolved(_ message: String) {
+        guard textRedactionRequest?.stage == .recognizing else { return }
+        textRedactionRequest?.stage = .unresolved(message)
+        statusMessage = nil
+    }
+
+    func requestTextRedactionReview() {
+        guard textRedactionRequest?.stage == .recognizing else { return }
+        textRedactionRequest?.stage = .needsReview
+        statusMessage = nil
+    }
+
+    /// Only an explicit review, a solid cover, or explicit discard unlocks delivery.
+    @discardableResult
+    func resolveTextRedaction(_ action: StatusRetryAction) -> Bool {
+        guard let request = textRedactionRequest else { return false }
+        switch (request.stage, action) {
+        case (.needsReview, .approveTextRedaction), (.unresolved(_), .discardTextRedaction):
+            break
+        case (.needsReview, .coverTextRedactionRegion), (.unresolved(_), .coverTextRedactionRegion):
+            commitAnnotation(Annotation(kind: .redact(style: .solidCover, rect: request.region)))
+        default:
+            return false
+        }
+        textRedactionRequest = nil
+        textRedactMarquee = nil
+        statusMessage = nil
+        return true
+    }
 
     init(
         redactStyle: RedactStyle = .blur,

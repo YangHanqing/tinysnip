@@ -20,12 +20,36 @@ enum AnnotationRenderer {
         displaySize: CGSize,
         effectCache: EffectImageCache?
     ) {
-        // Render redactions first so vector/text annotations drawn on top stay legible.
+        // Render redactions before vector/text annotations. Draw solid covers last within
+        // the redaction layer so a later effect cannot reveal the original pixels again.
+        var solidCovers: [CGRect] = []
         for annotation in annotations {
-            if case let .redact(style, level, rect) = annotation.kind {
-                drawRedaction(style: style, level: level, rect: rect, in: context, displaySize: displaySize, effectCache: effectCache)
+            guard case let .redact(style, level, rect) = annotation.kind else { continue }
+            let normalized = rect.standardized
+            guard normalized.width >= 1, normalized.height >= 1 else { continue }
+            if style != .solidCover, let image = effectCache?.image(for: style, level: level) {
+                context.saveGState()
+                context.clip(to: normalized)
+                drawCGImage(image, in: CGRect(origin: .zero, size: displaySize), flippedContext: context)
+                context.restoreGState()
+            } else {
+                solidCovers.append(normalized)
             }
         }
+        if !solidCovers.isEmpty {
+            context.saveGState()
+            context.setAlpha(1)
+            context.setBlendMode(.copy)
+            context.setShouldAntialias(false)
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            for rect in solidCovers {
+                // Snap outward so a fractional boundary cannot leave a visible sliver.
+                let pixels = context.convertToDeviceSpace(rect).standardized.integral
+                context.fill(context.convertToUserSpace(pixels).standardized)
+            }
+            context.restoreGState()
+        }
+
         for annotation in annotations {
             switch annotation.kind {
             case .redact:
@@ -111,27 +135,6 @@ enum AnnotationRenderer {
     }
 
     // MARK: - Individual Primitives
-
-    private static func drawRedaction(
-        style: RedactStyle,
-        level: RedactLevel,
-        rect: CGRect,
-        in context: CGContext,
-        displaySize: CGSize,
-        effectCache: EffectImageCache?
-    ) {
-        let normalized = rect.standardized
-        guard normalized.width >= 1, normalized.height >= 1 else { return }
-        context.saveGState()
-        context.clip(to: normalized)
-        if let effectImage = effectCache?.image(for: style, level: level) {
-            drawCGImage(effectImage, in: CGRect(origin: .zero, size: displaySize), flippedContext: context)
-        } else {
-            context.setFillColor(NSColor.windowBackgroundColor.withAlphaComponent(0.75).cgColor)
-            context.fill(normalized)
-        }
-        context.restoreGState()
-    }
 
     private static func drawArrow(
         start: CGPoint,

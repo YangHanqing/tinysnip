@@ -31,6 +31,7 @@ final class EffectImageCache: @unchecked Sendable {
             let rendered: CGImage? = switch style {
             case .blur: renderBlurredImage(level: level)
             case .mosaic: renderMosaicImage(level: level)
+            case .solidCover: nil
             }
             if let rendered {
                 cache[key] = rendered
