@@ -9,69 +9,137 @@ import Observation
 final class HotKeyCenter {
     static let shared = HotKeyCenter()
 
-    /// The shortcut the system refused (another app holds it), retried every few seconds.
+    typealias Registration = (Shortcut, UInt32) -> (() -> Void)?
+    typealias RetryAction = @MainActor @Sendable () -> Void
+    typealias RetryScheduler = (@escaping RetryAction) -> (() -> Void)
+
+    /// The saved shortcut the system refused (another app holds it).
     private(set) var conflict: Shortcut?
     @ObservationIgnored var action: (() -> Void)?
-    @ObservationIgnored private var hotKeyRef: EventHotKeyRef?
-    @ObservationIgnored private var handlerRef: EventHandlerRef?
-    @ObservationIgnored private var retryTimer: Timer?
 
-    /// Returns false when the system refuses the combination (another app holds it).
+    private struct Installed {
+        var shortcut: Shortcut
+        let eventID: UInt32
+        let unregister: () -> Void
+    }
+
+    @ObservationIgnored private let registrar: Registration?
+    @ObservationIgnored private let scheduleRetry: RetryScheduler?
+    @ObservationIgnored private var installed: Installed?
+    @ObservationIgnored private var handlerRef: EventHandlerRef?
+    @ObservationIgnored private var stopRetry: (() -> Void)?
+    @ObservationIgnored private var retryGeneration: UInt64 = 0
+    @ObservationIgnored private var nextEventID: UInt32 = 0
+
+    init(registrar: Registration? = nil, scheduleRetry: RetryScheduler? = nil) {
+        self.registrar = registrar
+        self.scheduleRetry = scheduleRetry
+    }
+
+    /// Attempt a change without sacrificing a working binding or its retry on failure.
     @discardableResult
     func register(_ shortcut: Shortcut) -> Bool {
-        unregister()
-        installHandler()
-        let id = EventHotKeyID(signature: OSType(0x5453_4E50), id: 1) // 'TSNP'
-        let status = RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers, id, GetApplicationEventTarget(), 0, &hotKeyRef)
-        if status != noErr { hotKeyRef = nil }
-        return status == noErr
-    }
-
-    /// Registers the app's shortcut; on a conflict keeps retrying, so it takes over once the other app quits.
-    @discardableResult
-    func registerKeepingRetry(_ shortcut: Shortcut) -> Bool {
-        retryTimer?.invalidate()
-        retryTimer = nil
-        if register(shortcut) {
-            conflict = nil
+        if let current = installed,
+           current.shortcut.keyCode == shortcut.keyCode,
+           current.shortcut.modifiers == shortcut.modifiers {
+            // A keyboard layout change may change just the display label.
+            installed?.shortcut = shortcut
+            cancelRetry()
             return true
         }
-        conflict = shortcut
-        let timer = Timer(timeInterval: 5, repeats: true) { _ in
-            MainActor.assumeIsolated {
-                let center = HotKeyCenter.shared
-                guard let pending = center.conflict else { return }
-                if center.register(pending) {
-                    center.conflict = nil
-                    center.retryTimer?.invalidate()
-                    center.retryTimer = nil
-                }
-            }
+
+        nextEventID &+= 1
+        let eventID = nextEventID
+        let release: (() -> Void)?
+        if let registrar {
+            release = registrar(shortcut, eventID)
+        } else {
+            release = registerWithCarbon(shortcut, eventID: eventID)
         }
-        RunLoop.main.add(timer, forMode: .common)
-        retryTimer = timer
-        return false
+        guard let release else { return false }
+
+        // Different event IDs let Carbon reserve the replacement before relinquishing
+        // the old key. Failed attempts leave existing registrations and retries intact.
+        let previous = installed
+        installed = Installed(shortcut: shortcut, eventID: eventID, unregister: release)
+        cancelRetry()
+        previous?.unregister()
+        return true
     }
 
-    func unregister() {
-        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
-        hotKeyRef = nil
+    /// Used for the saved preference at startup and when leaving shortcut recording.
+    @discardableResult
+    func registerKeepingRetry(_ shortcut: Shortcut) -> Bool {
+        if register(shortcut) { return true }
+
+        cancelRetry()
+        conflict = shortcut
+        let generation = retryGeneration
+        let tick: RetryAction = { [weak self] in
+            guard let self, self.retryGeneration == generation,
+                  self.conflict == shortcut else { return }
+            _ = self.register(shortcut)
+        }
+        if let scheduleRetry {
+            stopRetry = scheduleRetry(tick)
+        } else {
+            let timer = Timer(timeInterval: 5, repeats: true) { _ in
+                MainActor.assumeIsolated { tick() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            stopRetry = { timer.invalidate() }
+        }
+        return false
     }
 
     /// While recording a new shortcut nothing is registered and nothing is retried.
     func pause() {
-        retryTimer?.invalidate()
-        retryTimer = nil
-        unregister()
+        cancelRetry()
+        let previous = installed
+        installed = nil
+        previous?.unregister()
     }
 
-    private func installHandler() {
-        guard handlerRef == nil else { return }
+    func receiveHotKey(eventID: UInt32) {
+        // A pressed event can already be queued when a binding is replaced.
+        guard installed?.eventID == eventID else { return }
+        action?()
+    }
+
+    private func cancelRetry() {
+        retryGeneration &+= 1
+        stopRetry?()
+        stopRetry = nil
+        conflict = nil
+    }
+
+    private func registerWithCarbon(_ shortcut: Shortcut, eventID: UInt32) -> (() -> Void)? {
+        guard installHandler() else { return nil }
+        let id = EventHotKeyID(signature: OSType(0x5453_4E50), id: eventID) // 'TSNP'
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers, id, GetApplicationEventTarget(), 0, &ref)
+        guard status == noErr, let ref else { return nil }
+        return { _ = UnregisterEventHotKey(ref) }
+    }
+
+    private func installHandler() -> Bool {
+        if handlerRef != nil { return true }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { HotKeyCenter.shared.action?() } }
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            guard let event else { return OSStatus(eventNotHandledErr) }
+            var id = EventHotKeyID()
+            let status = GetEventParameter(
+                event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                nil, MemoryLayout<EventHotKeyID>.size, nil, &id
+            )
+            guard status == noErr, id.signature == OSType(0x5453_4E50) else { return OSStatus(eventNotHandledErr) }
+            let eventID = id.id
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { HotKeyCenter.shared.receiveHotKey(eventID: eventID) }
+            }
             return noErr
         }, 1, &spec, nil, &handlerRef)
+        return status == noErr
     }
 }
 

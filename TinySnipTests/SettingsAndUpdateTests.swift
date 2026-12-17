@@ -205,3 +205,126 @@ final class SettingsAndUpdateTests: XCTestCase {
         XCTAssertNil(UpdateChecker.parseRelease(draftJSON))
     }
 }
+
+@MainActor
+final class HotKeyRegistrationTests: XCTestCase {
+    @MainActor
+    private final class Rig {
+        var occupied: [Shortcut] = []
+        var registered: [UInt32: Shortcut] = [:]
+        var ticks: [HotKeyCenter.RetryAction] = []
+        var cancelledTimers = 0
+        var registrationCounts: [Int] = []
+        lazy var center = HotKeyCenter(
+            registrar: { [unowned self] shortcut, id in
+                registrationCounts.append(registered.count)
+                guard !occupied.contains(where: { matches($0, shortcut) }),
+                      !registered.values.contains(where: { matches($0, shortcut) }) else { return nil }
+                registered[id] = shortcut
+                return { [unowned self] in registered.removeValue(forKey: id) }
+            },
+            scheduleRetry: { [unowned self] tick in
+                ticks.append(tick)
+                return { [unowned self] in cancelledTimers += 1 }
+            }
+        )
+
+        private func matches(_ lhs: Shortcut, _ rhs: Shortcut) -> Bool {
+            lhs.keyCode == rhs.keyCode && lhs.modifiers == rhs.modifiers
+        }
+    }
+
+    private let custom = Shortcut(keyCode: UInt32(kVK_ANSI_4), modifiers: UInt32(cmdKey | shiftKey), keyLabel: "4")
+
+    func testOccupiedDefaultLeavesTheCustomShortcutUsable() throws {
+        let rig = Rig()
+        XCTAssertTrue(rig.center.registerKeepingRetry(custom))
+        let oldID = try XCTUnwrap(rig.registered.keys.first)
+        rig.occupied = [.standard]
+        XCTAssertFalse(rig.center.register(.standard))
+        XCTAssertEqual(rig.registered, [oldID: custom])
+        XCTAssertNil(rig.center.conflict)
+
+        var delivered = 0
+        rig.center.action = { delivered += 1 }
+        rig.center.receiveHotKey(eventID: oldID)
+        XCTAssertEqual(delivered, 1)
+    }
+
+    func testRestoringDefaultCancelsOlderStartupRetryEvenIfItsTickWasQueued() throws {
+        let rig = Rig()
+        rig.occupied = [custom]
+        XCTAssertFalse(rig.center.registerKeepingRetry(custom))
+        XCTAssertEqual(rig.center.conflict, custom)
+        let queuedRetry = try XCTUnwrap(rig.ticks.first)
+
+        XCTAssertTrue(rig.center.register(.standard))
+        XCTAssertNil(rig.center.conflict)
+        XCTAssertEqual(rig.cancelledTimers, 1)
+        let defaultID = try XCTUnwrap(rig.registered.keys.first)
+        rig.occupied = []
+        let attemptsBeforeTick = rig.registrationCounts.count
+        queuedRetry()
+        XCTAssertEqual(rig.registered, [defaultID: .standard])
+        XCTAssertEqual(rig.registrationCounts.count, attemptsBeforeTick)
+    }
+
+    func testSuccessfulReplacementReservesNewKeyBeforeReleasingOldAndIgnoresOldEvent() throws {
+        let rig = Rig()
+        XCTAssertTrue(rig.center.registerKeepingRetry(custom))
+        let oldID = try XCTUnwrap(rig.registered.keys.first)
+        XCTAssertTrue(rig.center.register(.standard))
+        XCTAssertEqual(rig.registrationCounts, [0, 1])
+        let newID = try XCTUnwrap(rig.registered.keys.first)
+        XCTAssertNotEqual(newID, oldID)
+        XCTAssertEqual(rig.registered, [newID: .standard])
+
+        var delivered = 0
+        rig.center.action = { delivered += 1 }
+        rig.center.receiveHotKey(eventID: oldID)
+        XCTAssertEqual(delivered, 0)
+        rig.center.receiveHotKey(eventID: newID)
+        XCTAssertEqual(delivered, 1)
+    }
+
+    func testStartupRetryStaysPendingAfterFailedSettingsChangeAndSucceedsWhenReleased() throws {
+        let rig = Rig()
+        rig.occupied = [custom, .standard]
+        XCTAssertFalse(rig.center.registerKeepingRetry(custom))
+        let tick = try XCTUnwrap(rig.ticks.first)
+        XCTAssertFalse(rig.center.register(.standard))
+        XCTAssertEqual(rig.center.conflict, custom)
+        XCTAssertEqual(rig.cancelledTimers, 0)
+        rig.occupied = [.standard]
+        tick()
+        XCTAssertEqual(Array(rig.registered.values), [custom])
+        XCTAssertNil(rig.center.conflict)
+        XCTAssertEqual(rig.cancelledTimers, 1)
+    }
+
+    func testRecordingPauseInvalidatesQueuedRetryWithoutLosingSavedShortcutOnRestore() throws {
+        let rig = Rig()
+        rig.occupied = [custom]
+        XCTAssertFalse(rig.center.registerKeepingRetry(custom))
+        let queuedRetry = try XCTUnwrap(rig.ticks.first)
+        rig.center.pause()
+        rig.occupied = []
+        queuedRetry()
+        XCTAssertTrue(rig.registered.isEmpty)
+        XCTAssertNil(rig.center.conflict)
+        XCTAssertEqual(rig.cancelledTimers, 1)
+
+        XCTAssertTrue(rig.center.registerKeepingRetry(custom))
+        XCTAssertEqual(Array(rig.registered.values), [custom])
+    }
+
+    func testAChangedDisplayLabelDoesNotRequireDuplicateOSRegistration() throws {
+        let rig = Rig()
+        XCTAssertTrue(rig.center.register(custom))
+        let id = try XCTUnwrap(rig.registered.keys.first)
+        let relabeled = Shortcut(keyCode: custom.keyCode, modifiers: custom.modifiers, keyLabel: "Relabeled")
+        XCTAssertTrue(rig.center.register(relabeled))
+        XCTAssertEqual(rig.registrationCounts, [0])
+        XCTAssertEqual(rig.registered.keys.first, id)
+    }
+}

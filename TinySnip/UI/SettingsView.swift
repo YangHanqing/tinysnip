@@ -521,19 +521,20 @@ struct ShortcutRecorder: View {
     }
 
     private func apply(_ new: Shortcut) {
-        if HotKeyCenter.shared.register(new) {
+        let registered = HotKeyCenter.shared.register(new)
+        if registered {
             shortcut = new
             error = nil
         } else {
             error = String(localized: "\(new.display) 已被系统或其他应用占用，请换一个")
         }
-        stop()
+        stop(restoreShortcut: !registered)
     }
 
-    private func stop() {
+    private func stop(restoreShortcut: Bool = true) {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        if recording { HotKeyCenter.shared.registerKeepingRetry(shortcut) }
+        if recording, restoreShortcut { HotKeyCenter.shared.registerKeepingRetry(shortcut) }
         recording = false
     }
 }
