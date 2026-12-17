@@ -81,7 +81,7 @@ final class EffectImageCache: @unchecked Sendable {
         let clamped = ciInput.clampedToExtent()
         guard let pixellate = CIFilter(name: "CIPixellate") else { return nil }
         pixellate.setValue(clamped, forKey: kCIInputImageKey)
-        pixellate.setValue(max(5.0, level.mosaicScale * displayScale), forKey: kCIInputScaleKey)
+        pixellate.setValue(max(3.0, level.mosaicScale * displayScale), forKey: kCIInputScaleKey)
         pixellate.setValue(CIVector(x: 0, y: 0), forKey: kCIInputCenterKey)
         guard let output = pixellate.outputImage?.cropped(to: extent) else { return nil }
 

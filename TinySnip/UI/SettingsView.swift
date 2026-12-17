@@ -381,6 +381,7 @@ struct SettingsView: View {
         guard let account = loadedAccount else { return }
         let key = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard key != loadedAPIKey else { return }
+        let previousKey = loadedAPIKey
         loadedAPIKey = key
         let previousSave = keySaveTask
         keySaveTask = Task {
@@ -388,9 +389,15 @@ struct SettingsView: View {
             do {
                 try await TranslationKeychain.saveInBackground(key, endpoint: account)
             } catch {
-                if loadedAccount == account {
-                    apiKeyMessage = error.localizedDescription
-                }
+                guard loadedAccount == account else { return }
+                let committed = APIKeySaveBookkeeping.committedKeyAfterFailure(
+                    current: loadedAPIKey,
+                    attempted: key,
+                    previous: previousKey
+                )
+                guard committed != loadedAPIKey else { return }
+                loadedAPIKey = committed
+                apiKeyMessage = error.localizedDescription
             }
         }
     }
@@ -432,6 +439,14 @@ struct SettingsView: View {
 
     private func note(_ text: LocalizedStringKey) -> some View {
         Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Rolls a failed keychain write back so the next save retries.
+/// A newer edit that already replaced the committed key is left alone.
+enum APIKeySaveBookkeeping {
+    static func committedKeyAfterFailure(current: String, attempted: String, previous: String) -> String {
+        current == attempted ? previous : current
     }
 }
 

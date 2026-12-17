@@ -27,6 +27,7 @@ struct OverlayCanvasActions {
     let onRedactText: (CGDirectDisplayID, CGRect) -> Void
     let onCancelOCR: (CGDirectDisplayID) -> Void
     let onSessionContentMutated: (CGDirectDisplayID) -> Void
+    let onInactiveDisplayClick: () -> Void
     let onCancel: () -> Void
 }
 
@@ -58,6 +59,8 @@ final class OverlayCanvasView: NSView {
     private var activeTextIsNew = false
     private var activeTextOriginalText = ""
     private var trackingArea: NSTrackingArea?
+    /// Set on displays other than the one that owns the selection. Pointer events are swallowed.
+    private var interactionLocked = false
 
     private let accentColor = NSColor(srgbRed: 0.06, green: 0.72, blue: 0.48, alpha: 1)
 
@@ -88,6 +91,9 @@ final class OverlayCanvasView: NSView {
     private func setupToolbarHost() {
         let rootView = makeToolbarView(placedAbove: false)
         let host = NSHostingView(rootView: rootView)
+        // Report the SwiftUI ideal size, but do not install min/max constraints.
+        // Those constraints resize this manually positioned frame when content changes.
+        host.sizingOptions = [.intrinsicContentSize]
         host.isHidden = session.phase != .editing
         addSubview(host)
         toolbarHost = host
@@ -152,6 +158,20 @@ final class OverlayCanvasView: NSView {
         )
         addTrackingArea(area)
         trackingArea = area
+    }
+
+    func restoreFirstResponder() {
+        window?.makeFirstResponder(activeTextView ?? self)
+    }
+
+    func setInteractionLocked(_ locked: Bool) {
+        guard interactionLocked != locked else { return }
+        interactionLocked = locked
+        if locked {
+            session.hoveredWindowRect = nil
+            NSCursor.arrow.set()
+            needsDisplay = true
+        }
     }
 
     func updateHoverAtGlobalMouse(_ globalPoint: CGPoint) {
@@ -277,10 +297,12 @@ final class OverlayCanvasView: NSView {
         // 5. Borders, handles, and HUD hints
         switch session.phase {
         case .selecting:
-            if let hovered = session.hoveredWindowRect {
+            if !interactionLocked, let hovered = session.hoveredWindowRect {
                 drawSelectionBorder(hovered, color: accentColor, lineWidth: 2.0, in: context)
             }
-            drawSelectingHint(in: context)
+            if !interactionLocked {
+                drawSelectingHint(in: context)
+            }
         case .editing:
             drawSelectionBorder(session.selectionRect, color: .white, lineWidth: 1.5, in: context)
             drawResizeHandles(around: session.selectionRect, in: context)
@@ -422,6 +444,10 @@ final class OverlayCanvasView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         guard window?.ignoresMouseEvents != true else { return }
+        if interactionLocked {
+            NSCursor.arrow.set()
+            return
+        }
         let point = convert(event.locationInWindow, from: nil)
         if session.phase == .selecting {
             updateHover(at: point)
@@ -431,12 +457,20 @@ final class OverlayCanvasView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         guard window?.ignoresMouseEvents != true else { return }
+        if interactionLocked {
+            NSCursor.arrow.set()
+            return
+        }
         let point = convert(event.locationInWindow, from: nil)
         updateCursor(at: point)
     }
 
     override func mouseExited(with event: NSEvent) {
         guard window?.ignoresMouseEvents != true else { return }
+        if interactionLocked {
+            NSCursor.arrow.set()
+            return
+        }
         let point = convert(event.locationInWindow, from: nil)
         if bounds.contains(point) {
             updateCursor(at: point)
@@ -447,6 +481,10 @@ final class OverlayCanvasView: NSView {
 
     override func cursorUpdate(with event: NSEvent) {
         guard window?.ignoresMouseEvents != true else { return }
+        if interactionLocked {
+            NSCursor.arrow.set()
+            return
+        }
         let point = convert(event.locationInWindow, from: nil)
         updateCursor(at: point)
     }
@@ -484,6 +522,10 @@ final class OverlayCanvasView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if interactionLocked {
+            actions.onInactiveDisplayClick()
+            return
+        }
         let point = convert(event.locationInWindow, from: nil)
         window?.makeFirstResponder(self)
 
@@ -544,6 +586,7 @@ final class OverlayCanvasView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if interactionLocked { return }
         let point = convert(event.locationInWindow, from: nil)
         let shift = event.modifierFlags.contains(.shift)
         guard let mode = dragMode else { return }
@@ -613,6 +656,7 @@ final class OverlayCanvasView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if interactionLocked { return }
         let point = convert(event.locationInWindow, from: nil)
         let shift = event.modifierFlags.contains(.shift)
         defer {
@@ -695,6 +739,10 @@ final class OverlayCanvasView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        if interactionLocked {
+            actions.onInactiveDisplayClick()
+            return
+        }
         guard session.phase == .editing else {
             actions.onCancel()
             return
@@ -735,6 +783,12 @@ final class OverlayCanvasView: NSView {
     // MARK: - Keyboard
 
     override func keyDown(with event: NSEvent) {
+        if interactionLocked {
+            if Int(event.keyCode) == kVK_Escape {
+                actions.onCancel()
+            }
+            return
+        }
         // When text editing is active, keyboard events go exclusively to the text editor.
         if session.isEditingText || activeTextView != nil {
             return

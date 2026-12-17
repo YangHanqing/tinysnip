@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import SwiftUI
 import XCTest
 @testable import TinySnip
 
@@ -96,7 +97,7 @@ final class CaptureAndRenderingTests: XCTestCase {
         // High-contrast checkerboard image (800x600 px on 400x300 pt @2x)
         let displaySize = CGSize(width: 400, height: 300)
         let pixelSize = CGSize(width: 800, height: 600)
-        let baseImage = makeCheckerboardImage(width: Int(pixelSize.width), height: Int(pixelSize.height))
+        let baseImage = makeCheckerboardImage(width: Int(pixelSize.width), height: Int(pixelSize.height), cellSize: 10)
         let cache = EffectImageCache(baseImage: baseImage, displayScale: 2.0)
 
         let selection = CGRect(x: 40, y: 30, width: 320, height: 220)
@@ -158,8 +159,9 @@ final class CaptureAndRenderingTests: XCTestCase {
 
     func testRedactLevelsProduceDistinctBlurAndMosaicOutputs() throws {
         let displaySize = CGSize(width: 400, height: 300)
-        // Coarse 120px checkerboard for blur contrast comparison across 12/24/48px Gaussian sigmas.
-        let blurBase = makeCheckerboardImage(width: 800, height: 600, cellSize: 120)
+        // 32px cells so 8/16/32px Gaussian sigmas (2x of the 4/8/16pt radii) still
+        // change the contrast at adjacent cell centers.
+        let blurBase = makeCheckerboardImage(width: 800, height: 600, cellSize: 32)
         let blurCache = EffectImageCache(baseImage: blurBase, displayScale: 2.0)
 
         let blurLight = try XCTUnwrap(blurCache.image(for: .blur, level: .light))
@@ -167,8 +169,8 @@ final class CaptureAndRenderingTests: XCTestCase {
         let blurHeavy = try XCTUnwrap(blurCache.image(for: .blur, level: .heavy))
 
         func blockContrast(_ image: CGImage) -> Int {
-            let darkCenter = samplePixelRGB(image, x: 180, y: 180)[0]
-            let lightCenter = samplePixelRGB(image, x: 300, y: 180)[0]
+            let darkCenter = samplePixelRGB(image, x: 144, y: 327)[0]
+            let lightCenter = samplePixelRGB(image, x: 176, y: 327)[0]
             return abs(Int(lightCenter) - Int(darkCenter))
         }
         let lightContrast = blockContrast(blurLight)
@@ -177,7 +179,7 @@ final class CaptureAndRenderingTests: XCTestCase {
         XCTAssertGreaterThan(lightContrast, mediumContrast)
         XCTAssertGreaterThan(mediumContrast, heavyContrast)
 
-        let mosaicBase = makeCheckerboardImage(width: 800, height: 600)
+        let mosaicBase = makeCheckerboardImage(width: 800, height: 600, cellSize: 10)
         let mosaicCache = EffectImageCache(baseImage: mosaicBase, displayScale: 2.0)
         let mosaicLight = try XCTUnwrap(mosaicCache.image(for: .mosaic, level: .light))
         let mosaicMedium = try XCTUnwrap(mosaicCache.image(for: .mosaic, level: .medium))
@@ -205,14 +207,54 @@ final class CaptureAndRenderingTests: XCTestCase {
             effectCache: blurCache
         ))
         let leftContrast = abs(
-            Int(samplePixelRGB(composite, x: 180, y: 180)[0]) -
-            Int(samplePixelRGB(composite, x: 300, y: 180)[0])
+            Int(samplePixelRGB(composite, x: 144, y: 327)[0]) -
+            Int(samplePixelRGB(composite, x: 176, y: 327)[0])
         )
         let rightContrast = abs(
-            Int(samplePixelRGB(composite, x: 420, y: 180)[0]) -
-            Int(samplePixelRGB(composite, x: 540, y: 180)[0])
+            Int(samplePixelRGB(composite, x: 432, y: 327)[0]) -
+            Int(samplePixelRGB(composite, x: 464, y: 327)[0])
         )
         XCTAssertGreaterThan(leftContrast, rightContrast)
+    }
+
+    func testRedactTextOnlyToggleKeepsToolbarSize() {
+        let session = CaptureSessionState()
+        session.phase = .editing
+        session.activeTool = .redact
+        let host = NSHostingView(rootView: redactToolbar(session: session))
+        host.sizingOptions = [.intrinsicContentSize]
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 400),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let unchecked = host.fittingSize
+        XCTAssertGreaterThan(unchecked.width, 200)
+        XCTAssertGreaterThan(unchecked.height, 40)
+
+        session.redactTextOnly = true
+        host.layoutSubtreeIfNeeded()
+        let checked = host.fittingSize
+        XCTAssertEqual(unchecked.width, checked.width, accuracy: 0.5)
+        XCTAssertEqual(unchecked.height, checked.height, accuracy: 0.5)
+    }
+
+    private func redactToolbar(session: CaptureSessionState) -> OverlayToolbarView {
+        OverlayToolbarView(
+            session: session,
+            placedAbove: false,
+            onCopyText: {},
+            onSavePNG: {},
+            onCancel: {},
+            onCopyImage: {},
+            onCancelOCR: {},
+            onContentMutated: {},
+            onRetryAction: { _ in },
+            onLayoutChange: {}
+        )
     }
 
     func testToolbarPositionerSmallAndEdgeSelectionsStayInBounds() {

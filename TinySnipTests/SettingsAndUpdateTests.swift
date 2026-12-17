@@ -157,6 +157,17 @@ final class SettingsAndUpdateTests: XCTestCase {
         return level
     }
 
+    func testFailedAPIKeySaveRollsBackUnlessANewerEditWon() {
+        XCTAssertEqual(
+            APIKeySaveBookkeeping.committedKeyAfterFailure(current: "new", attempted: "new", previous: "old"),
+            "old"
+        )
+        XCTAssertEqual(
+            APIKeySaveBookkeeping.committedKeyAfterFailure(current: "newer", attempted: "new", previous: "old"),
+            "newer"
+        )
+    }
+
     func testUpdateCheckerVersionParsingAndReleaseValidation() throws {
         XCTAssertEqual(UpdateChecker.parseVersion("v0.2.1"), [0, 2, 1])
         XCTAssertEqual(UpdateChecker.parseVersion("1.0"), [1, 0])

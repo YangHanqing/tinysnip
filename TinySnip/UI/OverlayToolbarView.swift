@@ -28,7 +28,6 @@ struct OverlayToolbarView: View {
         }
         .onChange(of: session.activeTool) { onLayoutChange() }
         .onChange(of: session.statusMessage) { onLayoutChange() }
-        .onChange(of: session.redactTextOnly) { onLayoutChange() }
         .onChange(of: session.isRedactingText) { onLayoutChange() }
     }
 
@@ -278,14 +277,15 @@ struct OverlayToolbarView: View {
 
     private var redactTextOnlyToggle: some View {
         HStack(spacing: 6) {
-            Toggle(isOn: $session.redactTextOnly) {
-                Text("仅虚化文字")
+            // Checked and unchecked checkboxes report different ideal sizes.
+            // Stack both so the slot never changes and the toolbar stays put.
+            ZStack(alignment: .leading) {
+                textOnlyCheckbox(isOn: .constant(false))
+                    .hidden()
+                textOnlyCheckbox(isOn: .constant(true))
+                    .hidden()
+                textOnlyCheckbox(isOn: $session.redactTextOnly)
             }
-            .toggleStyle(.checkbox)
-            .controlSize(.small)
-            .font(.system(size: 12, weight: .medium))
-            .tint(accent)
-            .fixedSize()
             if session.isRedactingText {
                 ProgressView()
                     .controlSize(.mini)
@@ -295,6 +295,17 @@ struct OverlayToolbarView: View {
         .opacity(session.isBusyWithOCR ? 0.6 : 1)
         .help("框选后只打码框内文字，不覆盖整个区域")
         .accessibilityLabel("仅虚化文字")
+    }
+
+    private func textOnlyCheckbox(isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text("仅虚化文字")
+        }
+        .toggleStyle(.checkbox)
+        .controlSize(.small)
+        .font(.system(size: 12, weight: .medium))
+        .tint(accent)
+        .fixedSize()
     }
 
     private func compactTextOptionButton<Label: View>(

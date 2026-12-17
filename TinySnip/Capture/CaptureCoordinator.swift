@@ -169,6 +169,9 @@ final class CaptureCoordinator {
             onSessionContentMutated: { [weak self] _ in
                 self?.sessionContentMutated()
             },
+            onInactiveDisplayClick: { [weak self] in
+                self?.focusEditingDisplay()
+            },
             onCancel: { [weak self] in
                 self?.cancelAll()
             }
@@ -205,13 +208,21 @@ final class CaptureCoordinator {
         for entry in activeSessions where entry.snapshot.displayID != displayID {
             entry.state.hoveredWindowRect = nil
             entry.state.phase = .selecting
-            entry.window.ignoresMouseEvents = true
+            // Keep the window in the hit-test chain. ignoresMouseEvents would pass clicks
+            // through the frozen overlay into the apps underneath.
+            entry.window.ignoresMouseEvents = false
+            entry.canvas.setInteractionLocked(true)
             entry.canvas.needsDisplay = true
         }
-        if let active = activeSessions.first(where: { $0.snapshot.displayID == displayID }) {
-            active.window.makeKeyAndOrderFront(nil)
-            active.window.makeFirstResponder(active.canvas)
-        }
+        focusEditingDisplay()
+    }
+
+    private func focusEditingDisplay() {
+        guard let active = activeSessions.first(where: { $0.state.phase == .editing }) else { return }
+        active.window.ignoresMouseEvents = false
+        active.canvas.setInteractionLocked(false)
+        active.window.makeKeyAndOrderFront(nil)
+        active.canvas.restoreFirstResponder()
     }
 
     // MARK: - Delivery Actions
