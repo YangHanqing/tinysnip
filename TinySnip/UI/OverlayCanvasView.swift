@@ -51,8 +51,8 @@ final class OverlayCanvasView: NSView {
     private let session: CaptureSessionState
     private let actions: OverlayCanvasActions
 
-    private var toolbarHost: NSHostingView<OverlayToolbarView>!
-    private var toolbarPlacedAbove = false
+    private var mainToolbarHost: NSHostingView<OverlayToolbarView>!
+    private var accessoryToolbarHost: NSHostingView<OverlayToolbarView>!
     private var dragMode: DragMode?
     private var activeTextView: InlineAnnotationTextView?
     private var activeTextID: UUID?
@@ -89,20 +89,28 @@ final class OverlayCanvasView: NSView {
     }
 
     private func setupToolbarHost() {
-        let rootView = makeToolbarView(placedAbove: false)
-        let host = NSHostingView(rootView: rootView)
-        // Report the SwiftUI ideal size, but do not install min/max constraints.
-        // Those constraints resize this manually positioned frame when content changes.
-        host.sizingOptions = [.intrinsicContentSize]
-        host.isHidden = session.phase != .editing
-        addSubview(host)
-        toolbarHost = host
+        func makeHost(_ part: OverlayToolbarView.Part) -> NSHostingView<OverlayToolbarView> {
+            let host = NSHostingView(rootView: makeToolbarView(part: part))
+            // Frame each visible bar ourselves, without constraints that resize its siblings.
+            host.sizingOptions = [.intrinsicContentSize]
+            host.isHidden = true
+            addSubview(host)
+            return host
+        }
+        accessoryToolbarHost = makeHost(.accessories(above: false))
+        mainToolbarHost = makeHost(.main)
     }
 
-    private func makeToolbarView(placedAbove: Bool) -> OverlayToolbarView {
+    private func makeToolbarView(
+        part: OverlayToolbarView.Part,
+        maximumWidth: CGFloat? = nil,
+        maximumAccessoryHeight: CGFloat? = nil
+    ) -> OverlayToolbarView {
         OverlayToolbarView(
             session: session,
-            placedAbove: placedAbove,
+            part: part,
+            maximumWidth: maximumWidth,
+            maximumAccessoryHeight: maximumAccessoryHeight,
             onCopyText: { [weak self] in
                 guard let self else { return }
                 self.actions.onCopyOCRText(self.snapshot.displayID)
@@ -182,38 +190,59 @@ final class OverlayCanvasView: NSView {
     }
 
     func refreshToolbarLayout() {
-        guard let toolbarHost else { return }
-        guard session.phase == .editing else {
-            toolbarHost.isHidden = true
+        guard let mainToolbarHost, let accessoryToolbarHost else { return }
+        let maximumWidth = bounds.width - 20
+        guard session.phase == .editing, maximumWidth > 0, bounds.height > 20 else {
+            mainToolbarHost.isHidden = true
+            accessoryToolbarHost.isHidden = true
             window?.invalidateCursorRects(for: self)
             refreshCursorForCurrentMouse()
             return
         }
-        toolbarHost.isHidden = false
-        toolbarHost.rootView = makeToolbarView(placedAbove: toolbarPlacedAbove)
-        toolbarHost.layoutSubtreeIfNeeded()
-        var size = toolbarHost.fittingSize
-        if size.width <= 0 || size.height <= 0 {
-            size = CGSize(width: 460, height: 42)
-        }
 
-        let placement = ToolbarPositioner.computeLayout(
+        mainToolbarHost.rootView = makeToolbarView(part: .main, maximumWidth: maximumWidth)
+        mainToolbarHost.isHidden = false
+        mainToolbarHost.layoutSubtreeIfNeeded()
+        let ideal = mainToolbarHost.fittingSize
+        let mainSize = CGSize(
+            width: min(maximumWidth, ideal.width > 0 ? ideal.width : 425),
+            height: min(bounds.height - 20, ideal.height > 0 ? ideal.height : 38)
+        )
+        let mainPlacement = ToolbarPositioner.computeLayout(
             selectionRect: session.selectionRect,
             screenBounds: bounds,
-            containerSize: size
+            containerSize: mainSize
         )
-        if placement.placedAbove != toolbarPlacedAbove {
-            toolbarPlacedAbove = placement.placedAbove
-            toolbarHost.rootView = makeToolbarView(placedAbove: toolbarPlacedAbove)
-            toolbarHost.layoutSubtreeIfNeeded()
-            size = toolbarHost.fittingSize
+        mainToolbarHost.frame = CGRect(origin: mainPlacement.origin, size: mainSize)
+
+        if session.activeTool != nil || session.statusMessage != nil {
+            let accessoryWidth = min(maximumWidth, 480)
+            accessoryToolbarHost.rootView = makeToolbarView(
+                part: .accessories(above: mainPlacement.placedAbove), maximumWidth: accessoryWidth
+            )
+            accessoryToolbarHost.isHidden = false
+            accessoryToolbarHost.layoutSubtreeIfNeeded()
+            let size = accessoryToolbarHost.fittingSize
+            if let placement = ToolbarPositioner.accessoryPlacement(
+                mainFrame: mainToolbarHost.frame,
+                accessorySize: size,
+                preferAbove: mainPlacement.placedAbove,
+                screenBounds: bounds
+            ) {
+                if placement.placedAbove != mainPlacement.placedAbove || placement.frame.height < size.height {
+                    accessoryToolbarHost.rootView = makeToolbarView(
+                        part: .accessories(above: placement.placedAbove),
+                        maximumWidth: accessoryWidth,
+                        maximumAccessoryHeight: placement.frame.height < size.height ? placement.frame.height : nil
+                    )
+                }
+                accessoryToolbarHost.frame = placement.frame
+            } else {
+                accessoryToolbarHost.isHidden = true
+            }
+        } else {
+            accessoryToolbarHost.isHidden = true
         }
-        let finalPlacement = ToolbarPositioner.computeLayout(
-            selectionRect: session.selectionRect,
-            screenBounds: bounds,
-            containerSize: size
-        )
-        toolbarHost.frame = CGRect(origin: finalPlacement.origin, size: size)
         window?.invalidateCursorRects(for: self)
         refreshCursorForCurrentMouse()
     }
@@ -509,7 +538,9 @@ final class OverlayCanvasView: NSView {
             return
         }
 
-        let toolbarFrame = (toolbarHost?.isHidden == false) ? toolbarHost.frame : nil
+        let toolbarFrame = [mainToolbarHost, accessoryToolbarHost].compactMap { $0 }.first {
+            !$0.isHidden && $0.frame.contains(point)
+        }?.frame
         let cursor = Self.resolveCursor(
             phase: session.phase,
             activeTool: session.activeTool,

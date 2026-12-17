@@ -2,7 +2,14 @@ import SwiftUI
 
 struct OverlayToolbarView: View {
     @Bindable var session: CaptureSessionState
-    let placedAbove: Bool
+    enum Part: Equatable {
+        case main
+        case accessories(above: Bool)
+    }
+
+    let part: Part
+    var maximumWidth: CGFloat? = nil
+    var maximumAccessoryHeight: CGFloat? = nil
     let onCopyText: () -> Void
     let onSavePNG: () -> Void
     let onCancel: () -> Void
@@ -15,20 +22,51 @@ struct OverlayToolbarView: View {
     private let accent = Color(nsColor: NSColor(srgbRed: 0.06, green: 0.72, blue: 0.48, alpha: 1))
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 8) {
-            if placedAbove {
-                statusBannerView
-                optionBarView
-                mainBarView
+        switch part {
+        case .main:
+            horizontallyFitted(height: 38) { mainBarView }
+                .onChange(of: session.activeTool) { onLayoutChange() }
+                .onChange(of: session.statusMessage) { onLayoutChange() }
+                .onChange(of: session.isRedactingText) { onLayoutChange() }
+        case .accessories(let above):
+            if let maximumAccessoryHeight {
+                ScrollView(.vertical) { accessoryStack(above: above) }
+                    .scrollIndicators(.hidden)
+                    .frame(height: maximumAccessoryHeight)
             } else {
-                mainBarView
-                optionBarView
+                accessoryStack(above: above)
+            }
+        }
+    }
+
+    private func accessoryStack(above: Bool) -> some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            if above {
+                statusBannerView
+            }
+            if session.activeTool != nil {
+                horizontallyFitted(height: 45) { optionBarView }
+            }
+            if !above {
                 statusBannerView
             }
         }
-        .onChange(of: session.activeTool) { onLayoutChange() }
-        .onChange(of: session.statusMessage) { onLayoutChange() }
-        .onChange(of: session.isRedactingText) { onLayoutChange() }
+        .frame(maxWidth: maximumWidth, alignment: .trailing)
+    }
+
+    @ViewBuilder
+    private func horizontallyFitted<Content: View>(height: CGFloat, @ViewBuilder content: () -> Content) -> some View {
+        if let maximumWidth {
+            ViewThatFits(in: .horizontal) {
+                content()
+                ScrollView(.horizontal) { content() }
+                    .scrollIndicators(.hidden)
+                    .frame(width: maximumWidth, height: height)
+            }
+            .frame(maxWidth: maximumWidth, alignment: .trailing)
+        } else {
+            content()
+        }
     }
 
     private var mainBarView: some View {
@@ -197,18 +235,23 @@ struct OverlayToolbarView: View {
                 Text(banner.message)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.primary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(banner.message)
                 if banner.canCancelOCR {
                     Button("取消") {
                         onCancelOCR()
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
+                    .fixedSize()
                 } else if let retry = banner.retryAction {
                     Button("重试") {
                         onRetryAction(retry)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
+                    .fixedSize()
                 }
             }
             .padding(.horizontal, 10)

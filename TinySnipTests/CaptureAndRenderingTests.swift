@@ -223,17 +223,10 @@ final class CaptureAndRenderingTests: XCTestCase {
         session.activeTool = .redact
         let host = NSHostingView(rootView: redactToolbar(session: session))
         host.sizingOptions = [.intrinsicContentSize]
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 400),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.contentView = host
         host.layoutSubtreeIfNeeded()
         let unchecked = host.fittingSize
         XCTAssertGreaterThan(unchecked.width, 200)
-        XCTAssertGreaterThan(unchecked.height, 40)
+        XCTAssertGreaterThan(unchecked.height, 30)
 
         session.redactTextOnly = true
         host.layoutSubtreeIfNeeded()
@@ -245,7 +238,7 @@ final class CaptureAndRenderingTests: XCTestCase {
     private func redactToolbar(session: CaptureSessionState) -> OverlayToolbarView {
         OverlayToolbarView(
             session: session,
-            placedAbove: false,
+            part: .accessories(above: false),
             onCopyText: {},
             onSavePNG: {},
             onCancel: {},
@@ -255,6 +248,72 @@ final class CaptureAndRenderingTests: XCTestCase {
             onRetryAction: { _ in },
             onLayoutChange: {}
         )
+    }
+
+    func testCanvasPrimaryToolbarStaysPutAcrossToolsAndBanners() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let narrow = CGRect(x: 0, y: 0, width: 405, height: 260)
+        for (bounds, selection) in [
+            (screen, CGRect(x: 400, y: 300, width: 400, height: 300)),
+            (screen, CGRect(x: 42, y: 480, width: 340, height: 350)),
+            (screen, CGRect(x: 1380, y: 830, width: 48, height: 40)),
+            (screen, screen),
+            (narrow, CGRect(x: 80, y: 35, width: 260, height: 151))
+        ] {
+            let image = makeCheckerboardImage(width: 80, height: 60)
+            let state = CaptureSessionState()
+            state.enterEditing(with: selection)
+            let canvas = OverlayCanvasView(
+                frame: bounds,
+                snapshot: DisplaySnapshot(displayID: 0, screenFrame: bounds, backingScaleFactor: 1, cgImage: image, windows: []),
+                effectCache: EffectImageCache(baseImage: image, displayScale: 1),
+                session: state,
+                actions: OverlayCanvasActions(
+                    onHoverEnteredDisplay: { _ in }, onSelectionLocked: { _ in },
+                    onCopyImage: { _ in }, onSavePNG: { _ in }, onCopyOCRText: { _ in },
+                    onRedactText: { _, _ in }, onCancelOCR: { _ in },
+                    onSessionContentMutated: { _ in }, onInactiveDisplayClick: {}, onCancel: {}
+                )
+            )
+            let hosts = canvas.subviews.compactMap { $0 as? NSHostingView<OverlayToolbarView> }
+            let main = try XCTUnwrap(hosts.first { $0.rootView.part == .main })
+            let accessories = try XCTUnwrap(hosts.first { $0 !== main })
+            let fixed = main.frame
+            XCTAssertTrue(bounds.insetBy(dx: 10, dy: 10).contains(fixed))
+            XCTAssertTrue(accessories.isHidden)
+            if selection.maxY == 830 {
+                XCTAssertEqual(fixed.minY, 838, accuracy: 0.5)
+            }
+            for tool in AnnotationTool.allCases {
+                state.activeTool = tool
+                state.redactTextOnly = tool == .redact
+                state.isRedactingText = tool == .redact
+                canvas.refreshToolbarLayout()
+                XCTAssertEqual(main.frame, fixed)
+                XCTAssertFalse(accessories.isHidden)
+                XCTAssertTrue(bounds.insetBy(dx: 10, dy: 10).contains(accessories.frame))
+                XCTAssertFalse(fixed.intersects(accessories.frame))
+                if selection.maxY == 830 {
+                    XCTAssertLessThan(accessories.frame.maxY, fixed.minY)
+                }
+            }
+            state.statusMessage = StatusBanner(
+                message: String(repeating: "正在识别文字，您可以取消并回到截图选区。", count: 20),
+                isError: false, isProgress: true, canCancelOCR: true
+            )
+            canvas.refreshToolbarLayout()
+            XCTAssertEqual(main.frame, fixed)
+            XCTAssertFalse(accessories.isHidden)
+            XCTAssertTrue(bounds.insetBy(dx: 10, dy: 10).contains(accessories.frame))
+            XCTAssertFalse(fixed.intersects(accessories.frame))
+
+            state.activeTool = nil
+            state.statusMessage = nil
+            state.isRedactingText = false
+            canvas.refreshToolbarLayout()
+            XCTAssertEqual(main.frame, fixed)
+            XCTAssertTrue(accessories.isHidden)
+        }
     }
 
     func testToolbarPositionerSmallAndEdgeSelectionsStayInBounds() {
