@@ -1,6 +1,230 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "确认打码": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm redaction"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認打碼"
+          }
+        }
+      }
+    },
+    "整块遮盖": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover whole area"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整塊遮蓋"
+          }
+        }
+      }
+    },
+    "放弃这次打码": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard this redaction"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放棄這次打碼"
+          }
+        }
+      }
+    },
+    "放弃后，选区内可能仍有未打码文字。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discarding may leave text visible in this area."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放棄後，選取區域內可能仍有未打碼的文字。"
+          }
+        }
+      }
+    },
+    "确认放弃": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm discard"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認放棄"
+          }
+        }
+      }
+    },
+    "无法准备打码区域；可重试或整块遮盖。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t prepare the area for redaction. Retry or cover the entire area."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法準備打碼區域；可再試一次或遮蓋整個區域。"
+          }
+        }
+      }
+    },
+    "截图已修改，未完成打码；可重试或整块遮盖。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The screenshot changed before redaction finished. Retry or cover the entire area."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截圖在打碼完成前已變更；可再試一次或遮蓋整個區域。"
+          }
+        }
+      }
+    },
+    "部分文字无法可靠遮盖；可重试或整块遮盖。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some text couldn’t be reliably covered. Retry or cover the entire area."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分文字無法確實遮蓋；可再試一次或遮蓋整個區域。"
+          }
+        }
+      }
+    },
+    "未识别到文字；可重试或整块遮盖。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No text was recognized. Retry or cover the entire area."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未辨識出文字；可再試一次或遮蓋整個區域。"
+          }
+        }
+      }
+    },
+    "识别已取消，尚未打码；可重试或整块遮盖。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text recognition was canceled before redaction. Retry or cover the entire area."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字辨識已取消，尚未打碼；可再試一次或遮蓋整個區域。"
+          }
+        }
+      }
+    },
+    "未完成文字打码；可重试或整块遮盖。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text redaction couldn’t be completed. Retry or cover the entire area."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未完成文字打碼；可再試一次或遮蓋整個區域。"
+          }
+        }
+      }
+    },
+    "实色遮盖": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solid cover"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "實色遮蓋"
+          }
+        }
+      }
+    },
+    "正在识别待打码文字…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognizing text to redact…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在辨識待打碼文字…"
+          }
+        }
+      }
+    },
+    "请检查是否有漏识别的文字，再复制或保存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for any text that was missed before copying or saving."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請檢查是否有漏辨識的文字，再拷貝或儲存。"
+          }
+        }
+      }
+    },
     "显示器布局已变化，请重新截图。": {
       "localizations": {
         "en": {
