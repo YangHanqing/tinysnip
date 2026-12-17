@@ -1,6 +1,182 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "隐私遮盖": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy Cover"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱私遮蓋"
+          }
+        }
+      }
+    },
+    "装饰性模糊": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decorative Blur"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "裝飾性模糊"
+          }
+        }
+      }
+    },
+    "隐私遮盖或装饰性模糊": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy cover or decorative blur"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱私遮蓋或裝飾性模糊"
+          }
+        }
+      }
+    },
+    "不透明方块会完全替换遮盖区域内的原图像素。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opaque tiles replace every source pixel beneath the cover."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不透明方塊會完全取代遮蓋區域內的原始像素。"
+          }
+        }
+      }
+    },
+    "装饰性模糊仍取样原图，不适合隐藏敏感信息。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decorative blur uses the original image. Don’t use it to hide sensitive information."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "裝飾性模糊仍會取樣原圖，不適合隱藏敏感資訊。"
+          }
+        }
+      }
+    },
+    "只改变方块大小，各档都完全遮盖。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes the tile size only. Every size is fully opaque."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只改變方塊大小，各種尺寸都會完全遮蓋。"
+          }
+        }
+      }
+    },
+    "小格": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fine"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小格"
+          }
+        }
+      }
+    },
+    "中格": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medium"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中格"
+          }
+        }
+      }
+    },
+    "大格": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coarse"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大格"
+          }
+        }
+      }
+    },
+    "仅处理文字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognized text only"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅處理文字"
+          }
+        }
+      }
+    },
+    "只处理框内识别到的文字，可能漏字。敏感内容请遮盖整个区域。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only detected text is affected, and detection can miss text. Cover the entire area for sensitive information."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只處理框內辨識出的文字，可能漏字。敏感內容請遮蓋整個區域。"
+          }
+        }
+      }
+    },
     "确认打码": {
       "localizations": {
         "en": {

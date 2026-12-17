@@ -116,7 +116,7 @@ struct OverlayToolbarView: View {
             .accessibilityLabel("文字")
             toolButton(
                 systemImage: session.selectedRedactStyle.systemImage,
-                help: "打码（毛玻璃 / 马赛克）",
+                help: "隐私遮盖或装饰性模糊",
                 isActive: session.activeTool == .redact
             ) {
                 session.selectTool(.redact)
@@ -211,10 +211,13 @@ struct OverlayToolbarView: View {
                     barDivider
                     redactLevelPicker
                     barDivider
-                    ForEach([RedactStyle.blur, .mosaic]) { style in
+                    ForEach([RedactStyle.mosaic, .blur]) { style in
                         modePill(title: style.title, systemImage: style.systemImage, selected: session.selectedRedactStyle == style) {
                             session.selectedRedactStyle = style
                         }
+                        .help(style == .mosaic
+                              ? String(localized: "不透明方块会完全替换遮盖区域内的原图像素。")
+                              : String(localized: "装饰性模糊仍取样原图，不适合隐藏敏感信息。"))
                     }
                 }
             }
@@ -372,10 +375,20 @@ struct OverlayToolbarView: View {
                         onContentMutated()
                     }
                 } label: {
-                    Text(level.title)
+                    Text(session.selectedRedactStyle == .mosaic ? privacyTileSizeLabel(level) : level.title)
                 }
-                .help(String(localized: "虚化等级：\(level.title)"))
+                .help(session.selectedRedactStyle == .mosaic
+                      ? String(localized: "只改变方块大小，各档都完全遮盖。")
+                      : String(localized: "虚化等级：\(level.title)"))
             }
+        }
+    }
+
+    private func privacyTileSizeLabel(_ level: RedactLevel) -> String {
+        switch level {
+        case .light: String(localized: "小格")
+        case .medium: String(localized: "中格")
+        case .heavy: String(localized: "大格")
         }
     }
 
@@ -397,13 +410,13 @@ struct OverlayToolbarView: View {
         }
         .disabled(session.isBusyWithOCR)
         .opacity(session.isBusyWithOCR ? 0.6 : 1)
-        .help("框选后只打码框内文字，不覆盖整个区域")
-        .accessibilityLabel("仅虚化文字")
+        .help("只处理框内识别到的文字，可能漏字。敏感内容请遮盖整个区域。")
+        .accessibilityLabel("仅处理文字")
     }
 
     private func textOnlyCheckbox(isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            Text("仅虚化文字")
+            Text("仅处理文字")
         }
         .toggleStyle(.checkbox)
         .controlSize(.small)
