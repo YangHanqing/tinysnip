@@ -53,6 +53,7 @@ final class OverlayCanvasView: NSView {
 
     private var mainToolbarHost: NSHostingView<OverlayToolbarView>!
     private var accessoryToolbarHost: NSHostingView<OverlayToolbarView>!
+    private var isConfirmingRedactionDiscard = false
     private var dragMode: DragMode?
     private var activeTextView: InlineAnnotationTextView?
     private var activeTextID: UUID?
@@ -111,6 +112,7 @@ final class OverlayCanvasView: NSView {
             part: part,
             maximumWidth: maximumWidth,
             maximumAccessoryHeight: maximumAccessoryHeight,
+            isConfirmingDiscard: isConfirmingRedactionDiscard,
             onCopyText: { [weak self] in
                 guard let self else { return }
                 self.actions.onCopyOCRText(self.snapshot.displayID)
@@ -145,7 +147,10 @@ final class OverlayCanvasView: NSView {
                     }
                 case .copyImage: self.actions.onCopyImage(self.snapshot.displayID)
                 case .savePNG: self.actions.onSavePNG(self.snapshot.displayID)
-                case .approveTextRedaction, .coverTextRedactionRegion, .discardTextRedaction:
+                case .discardTextRedaction:
+                    guard self.isConfirmingRedactionDiscard else { return }
+                    fallthrough
+                case .approveTextRedaction, .coverTextRedactionRegion:
                     if self.session.resolveTextRedaction(retry) {
                         self.needsDisplay = true
                         self.refreshToolbarLayout()
@@ -154,6 +159,11 @@ final class OverlayCanvasView: NSView {
             },
             onLayoutChange: { [weak self] in
                 self?.refreshToolbarLayout()
+            },
+            onDiscardConfirmationChange: { [weak self] confirming in
+                guard let self else { return }
+                self.isConfirmingRedactionDiscard = confirming
+                self.refreshToolbarLayout()
             }
         )
     }
@@ -205,7 +215,9 @@ final class OverlayCanvasView: NSView {
             return
         }
 
-        mainToolbarHost.rootView = makeToolbarView(part: .main, maximumWidth: maximumWidth)
+        if mainToolbarHost.rootView.maximumWidth != maximumWidth {
+            mainToolbarHost.rootView = makeToolbarView(part: .main, maximumWidth: maximumWidth)
+        }
         mainToolbarHost.isHidden = false
         mainToolbarHost.layoutSubtreeIfNeeded()
         let ideal = mainToolbarHost.fittingSize
@@ -220,7 +232,11 @@ final class OverlayCanvasView: NSView {
         )
         mainToolbarHost.frame = CGRect(origin: mainPlacement.origin, size: mainSize)
 
-        if session.activeTool != nil || session.statusMessage != nil {
+        let banner = session.visibleStatusBanner
+        if banner?.additionalActions.contains(.discardTextRedaction) != true {
+            isConfirmingRedactionDiscard = false
+        }
+        if session.activeTool != nil || banner != nil {
             let accessoryWidth = min(maximumWidth, 480)
             accessoryToolbarHost.rootView = makeToolbarView(
                 part: .accessories(above: mainPlacement.placedAbove), maximumWidth: accessoryWidth

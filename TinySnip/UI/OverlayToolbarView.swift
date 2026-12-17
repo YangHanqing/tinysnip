@@ -10,6 +10,7 @@ struct OverlayToolbarView: View {
     let part: Part
     var maximumWidth: CGFloat? = nil
     var maximumAccessoryHeight: CGFloat? = nil
+    var isConfirmingDiscard = false
     let onCopyText: () -> Void
     let onSavePNG: () -> Void
     let onCancel: () -> Void
@@ -18,6 +19,7 @@ struct OverlayToolbarView: View {
     let onContentMutated: () -> Void
     let onRetryAction: (StatusRetryAction) -> Void
     let onLayoutChange: () -> Void
+    var onDiscardConfirmationChange: (Bool) -> Void = { _ in }
 
     private let accent = Color(nsColor: NSColor(srgbRed: 0.06, green: 0.72, blue: 0.48, alpha: 1))
 
@@ -26,7 +28,7 @@ struct OverlayToolbarView: View {
         case .main:
             horizontallyFitted(height: 38) { mainBarView }
                 .onChange(of: session.activeTool) { onLayoutChange() }
-                .onChange(of: session.statusMessage) { onLayoutChange() }
+                .onChange(of: session.visibleStatusBanner) { onLayoutChange() }
                 .onChange(of: session.isRedactingText) { onLayoutChange() }
         case .accessories(let above):
             if let maximumAccessoryHeight {
@@ -145,9 +147,12 @@ struct OverlayToolbarView: View {
                 isLoading: session.isRunningOCR,
                 action: onCopyText
             )
-            .disabled(session.isBusyWithOCR)
+            .disabled(session.isBusyWithOCR || session.imageDeliveryBlockedByRedaction)
+            .opacity(session.imageDeliveryBlockedByRedaction ? 0.45 : 1)
 
             actionIconButton(systemImage: "square.and.arrow.down", help: "导出带标注的 PNG 文件", action: onSavePNG)
+                .disabled(session.imageDeliveryBlockedByRedaction)
+                .opacity(session.imageDeliveryBlockedByRedaction ? 0.45 : 1)
 
             barDivider
 
@@ -165,6 +170,8 @@ struct OverlayToolbarView: View {
                 .background(accent, in: RoundedRectangle(cornerRadius: 7))
             }
             .buttonStyle(.plain)
+            .disabled(session.imageDeliveryBlockedByRedaction)
+            .opacity(session.imageDeliveryBlockedByRedaction ? 0.45 : 1)
             .help("复制图片 (Enter)")
             .accessibilityLabel("复制图片 (Enter)")
         }
@@ -204,7 +211,7 @@ struct OverlayToolbarView: View {
                     barDivider
                     redactLevelPicker
                     barDivider
-                    ForEach(RedactStyle.allCases) { style in
+                    ForEach([RedactStyle.blur, .mosaic]) { style in
                         modePill(title: style.title, systemImage: style.systemImage, selected: session.selectedRedactStyle == style) {
                             session.selectedRedactStyle = style
                         }
@@ -222,36 +229,57 @@ struct OverlayToolbarView: View {
 
     @ViewBuilder
     private var statusBannerView: some View {
-        if let banner = session.statusMessage {
-            HStack(spacing: 8) {
-                if banner.isProgress {
-                    ProgressView()
-                        .controlSize(.small)
+        if let banner = session.visibleStatusBanner {
+            let confirmingDiscard = isConfirmingDiscard && banner.additionalActions.contains(.discardTextRedaction)
+            VStack(alignment: .trailing, spacing: 6) {
+                if confirmingDiscard {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text("放弃后，选区内可能仍有未打码文字。")
+                            .font(.system(size: 12, weight: .medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 6) {
+                        Button("取消") { onDiscardConfirmationChange(false) }
+                        Button("确认放弃", role: .destructive) {
+                            onRetryAction(.discardTextRedaction)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
                 } else {
-                    Image(systemName: banner.isError ? "exclamationmark.triangle.fill" : "info.circle.fill")
-                        .foregroundStyle(banner.isError ? Color.orange : accent)
-                        .font(.system(size: 12.5))
-                }
-                Text(banner.message)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .help(banner.message)
-                if banner.canCancelOCR {
-                    Button("取消") {
-                        onCancelOCR()
+                    HStack(spacing: 8) {
+                        if banner.isProgress {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: banner.isError ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                                .foregroundStyle(banner.isError ? Color.orange : accent)
+                                .font(.system(size: 12.5))
+                        }
+                        Text(banner.message)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(banner.message)
+                        if banner.canCancelOCR {
+                            Button("取消", action: onCancelOCR)
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .fixedSize()
+                        } else if banner.additionalActions.isEmpty, let retry = banner.retryAction {
+                            statusActionButton(retry)
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .fixedSize()
-                } else if let retry = banner.retryAction {
-                    Button("重试") {
-                        onRetryAction(retry)
+                    if !banner.additionalActions.isEmpty {
+                        let actions = (banner.retryAction.map { [$0] } ?? []) + banner.additionalActions
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { statusActionButtons(actions) }
+                            VStack(alignment: .trailing, spacing: 4) { statusActionButtons(actions) }
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .fixedSize()
                 }
             }
             .padding(.horizontal, 10)
@@ -259,6 +287,39 @@ struct OverlayToolbarView: View {
             .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.14), lineWidth: 0.6))
             .shadow(color: .black.opacity(0.16), radius: 6, x: 0, y: 2)
+        }
+    }
+
+    private func statusActionButtons(_ actions: [StatusRetryAction]) -> some View {
+        ForEach(actions.indices, id: \.self) { index in
+            statusActionButton(actions[index])
+        }
+    }
+
+    @ViewBuilder
+    private func statusActionButton(_ action: StatusRetryAction) -> some View {
+        switch action {
+        case .approveTextRedaction:
+            Button("确认打码") { onRetryAction(action) }
+                .buttonStyle(.borderedProminent)
+                .tint(accent)
+                .controlSize(.small)
+                .fixedSize()
+        case .coverTextRedactionRegion:
+            Button("整块遮盖") { onRetryAction(action) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+        case .discardTextRedaction:
+            Button("放弃这次打码") { onDiscardConfirmationChange(true) }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .fixedSize()
+        default:
+            Button("重试") { onRetryAction(action) }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .fixedSize()
         }
     }
 
