@@ -38,37 +38,32 @@ final class AppSettings {
     static let shared: AppSettings = {
         // The hosted suite creates the SwiftUI App before its delegate returns.
         // Isolate that path too, so tests cannot load user settings or insert the menu item.
-        if AppDelegate.isTesting {
-            let defaults = UserDefaults(suiteName: "cn.hqyang.TinySnip.tests.\(UUID().uuidString)")!
-            defaults.register(defaults: [Keys.showMenuBarIcon: false, Keys.checkForUpdates: false])
-            return AppSettings(defaults: defaults)
-        }
-        return AppSettings(defaults: .standard)
+        return AppSettings(defaults: AppDelegate.isTesting ? nil : .standard)
     }()
 
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults?
 
-    var showMenuBarIcon: Bool { didSet { defaults.set(showMenuBarIcon, forKey: Keys.showMenuBarIcon) } }
-    var appearance: AppAppearance { didSet { defaults.set(appearance.rawValue, forKey: Keys.appearance) } }
+    var showMenuBarIcon: Bool { didSet { defaults?.set(showMenuBarIcon, forKey: Keys.showMenuBarIcon) } }
+    var appearance: AppAppearance { didSet { defaults?.set(appearance.rawValue, forKey: Keys.appearance) } }
     /// Ask GitHub for a newer release once every 30 days (`UpdateChecker`).
-    var checkForUpdates: Bool { didSet { defaults.set(checkForUpdates, forKey: Keys.checkForUpdates) } }
+    var checkForUpdates: Bool { didSet { defaults?.set(checkForUpdates, forKey: Keys.checkForUpdates) } }
     var shortcut: Shortcut {
-        didSet { defaults.set(try? JSONEncoder().encode(shortcut), forKey: Keys.shortcut) }
+        didSet { defaults?.set(try? JSONEncoder().encode(shortcut), forKey: Keys.shortcut) }
     }
     var redactStyle: RedactStyle {
-        didSet { defaults.set(redactStyle.rawValue, forKey: Keys.redactStyle) }
+        didSet { defaults?.set(redactStyle.rawValue, forKey: Keys.redactStyle) }
     }
     var redactLevel: RedactLevel {
-        didSet { defaults.set(redactLevel.rawValue, forKey: Keys.redactLevel) }
+        didSet { defaults?.set(redactLevel.rawValue, forKey: Keys.redactLevel) }
     }
     var redactTextOnly: Bool {
-        didSet { defaults.set(redactTextOnly, forKey: Keys.redactTextOnly) }
+        didSet { defaults?.set(redactTextOnly, forKey: Keys.redactTextOnly) }
     }
     var aiTranslationEndpoint: String {
-        didSet { defaults.set(aiTranslationEndpoint, forKey: Keys.aiTranslationEndpoint) }
+        didSet { defaults?.set(aiTranslationEndpoint, forKey: Keys.aiTranslationEndpoint) }
     }
     var aiTranslationModel: String {
-        didSet { defaults.set(aiTranslationModel, forKey: Keys.aiTranslationModel) }
+        didSet { defaults?.set(aiTranslationModel, forKey: Keys.aiTranslationModel) }
     }
 
     var hasAIEndpointAndModel: Bool {
@@ -90,17 +85,17 @@ final class AppSettings {
         return aiTranslationEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults?) {
         self.defaults = defaults
-        showMenuBarIcon = defaults.object(forKey: Keys.showMenuBarIcon) as? Bool ?? true
-        appearance = defaults.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
-        checkForUpdates = defaults.object(forKey: Keys.checkForUpdates) as? Bool ?? true
-        shortcut = defaults.data(forKey: Keys.shortcut).flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .standard
-        redactStyle = defaults.string(forKey: Keys.redactStyle).flatMap(RedactStyle.init(rawValue:)) ?? .blur
-        redactLevel = defaults.string(forKey: Keys.redactLevel).flatMap(RedactLevel.init(rawValue:)) ?? .medium
-        redactTextOnly = defaults.object(forKey: Keys.redactTextOnly) as? Bool ?? false
-        aiTranslationEndpoint = defaults.string(forKey: Keys.aiTranslationEndpoint) ?? ""
-        aiTranslationModel = defaults.string(forKey: Keys.aiTranslationModel) ?? ""
+        showMenuBarIcon = defaults?.object(forKey: Keys.showMenuBarIcon) as? Bool ?? (defaults != nil)
+        appearance = defaults?.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
+        checkForUpdates = defaults?.object(forKey: Keys.checkForUpdates) as? Bool ?? (defaults != nil)
+        shortcut = defaults?.data(forKey: Keys.shortcut).flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .standard
+        redactStyle = defaults?.string(forKey: Keys.redactStyle).flatMap(RedactStyle.init(rawValue:)) ?? .blur
+        redactLevel = defaults?.string(forKey: Keys.redactLevel).flatMap(RedactLevel.init(rawValue:)) ?? .medium
+        redactTextOnly = defaults?.object(forKey: Keys.redactTextOnly) as? Bool ?? false
+        aiTranslationEndpoint = defaults?.string(forKey: Keys.aiTranslationEndpoint) ?? ""
+        aiTranslationModel = defaults?.string(forKey: Keys.aiTranslationModel) ?? ""
     }
 
     private enum Keys {
