@@ -38,50 +38,21 @@ enum AnnotationRenderer {
         _ annotations: [Annotation],
         in context: CGContext,
         displaySize: CGSize,
-        effectCache: EffectImageCache?,
-        imagePixelSize: CGSize? = nil
+        imagePixelSize: CGSize
     ) {
-        let nativeSize = imagePixelSize ?? effectCache?.pixelSize
-            ?? context.convertToDeviceSpace(CGRect(origin: .zero, size: displaySize)).standardized.size
-        let grid = PrivacyRedactionGrid(displaySize: displaySize, imagePixelSize: nativeSize)
-        let blurCache = effectCache?.pixelSize == nativeSize ? effectCache : nil
-        let privacy = annotations.compactMap { annotation -> (RedactStyle, RedactLevel, CGRect)? in
+        let grid = PrivacyRedactionGrid(displaySize: displaySize, imagePixelSize: imagePixelSize)
+        let covers = annotations.compactMap { annotation -> (RedactStyle, RedactLevel, CGRect)? in
             guard case let .redact(style, level, rect) = annotation.kind,
-                  style == .mosaic || style == .solidCover,
                   let pixels = grid.pixelsCovering(rect) else { return nil }
-            return (style, level, pixels)
+            let aligned = PrivacyRedactionGrid.wholeDevicePixels(grid.displayRect(forPixels: pixels), in: context)
+            return (style, level, aligned)
         }
-        let coverage = privacy.map { $0.2 }
-        blurCache?.updatePrivacyCoverage(coverage)
-
-        func destination(_ pixels: CGRect) -> CGRect {
-            PrivacyRedactionGrid.wholeDevicePixels(grid.displayRect(forPixels: pixels), in: context)
-        }
-
-        // Only Frosted Glass may sample screenshot colors, and it sees the
-        // already-sanitized source anywhere a privacy layer will be drawn.
-        for annotation in annotations {
-            guard case let .redact(style, level, rect) = annotation.kind, style == .blur else { continue }
-            let normalized = rect.standardized
-            guard normalized.width >= 1, normalized.height >= 1 else { continue }
-            if let image = blurCache?.blurredImage(level: level, protecting: coverage) {
-                context.saveGState()
-                context.clip(to: normalized)
-                drawCGImage(image, in: grid.displayBounds, flippedContext: context)
-                context.restoreGState()
-            } else if let pixels = grid.pixelsCovering(normalized) {
-                // A filter/allocation failure must not make any affected region transparent.
-                PrivacyMosaic.drawSolid(in: destination(pixels), context: context)
+        // Retain the prior layer precedence: glass, mosaic, then the solid
+        // fallback. None of these layers takes the screenshot as an input.
+        for layer in [RedactStyle.blur, .mosaic, .solidCover] {
+            for (style, level, destination) in covers where style == layer {
+                PrivacyCoverRenderer.draw(style: style, in: destination, level: level, context: context)
             }
-        }
-
-        // Any ordering of redactions must keep already-obscured pixels
-        // private. Solid covers intentionally override even the opaque pattern.
-        for (style, level, pixels) in privacy where style == .mosaic {
-            PrivacyMosaic.draw(in: destination(pixels), level: level, context: context)
-        }
-        for (style, _, pixels) in privacy where style == .solidCover {
-            PrivacyMosaic.drawSolid(in: destination(pixels), context: context)
         }
 
         for annotation in annotations {
@@ -105,8 +76,7 @@ enum AnnotationRenderer {
         baseImage: CGImage,
         displaySize: CGSize,
         selectionRect: CGRect,
-        annotations: [Annotation],
-        effectCache: EffectImageCache?
+        annotations: [Annotation]
     ) -> CGImage? {
         let imagePixelSize = CGSize(width: baseImage.width, height: baseImage.height)
         let pixelRect = DisplayGeometry.localRectToPixelRect(
@@ -149,7 +119,7 @@ enum AnnotationRenderer {
         context.translateBy(x: -originXInDisplay, y: -originYInDisplay)
         drawAnnotations(
             annotations, in: context, displaySize: displaySize,
-            effectCache: effectCache, imagePixelSize: imagePixelSize
+            imagePixelSize: imagePixelSize
         )
         context.restoreGState()
 

@@ -7,7 +7,6 @@ final class CaptureCoordinator {
 
     private struct ActiveDisplaySession {
         let snapshot: DisplaySnapshot
-        let effectCache: EffectImageCache
         let window: OverlayWindow
         let canvas: OverlayCanvasView
         let state: CaptureSessionState
@@ -152,7 +151,6 @@ final class CaptureCoordinator {
         if preselectedFullScreen {
             state.enterEditing(with: CGRect(origin: .zero, size: snapshot.displaySize))
         }
-        let effectCache = EffectImageCache(baseImage: snapshot.cgImage, displayScale: snapshot.backingScaleFactor)
         let window = OverlayWindow(contentRect: snapshot.screenFrame)
 
         let actions = OverlayCanvasActions(
@@ -191,7 +189,6 @@ final class CaptureCoordinator {
         let canvas = OverlayCanvasView(
             frame: NSRect(origin: .zero, size: snapshot.screenFrame.size),
             snapshot: snapshot,
-            effectCache: effectCache,
             session: state,
             actions: actions
         )
@@ -199,7 +196,6 @@ final class CaptureCoordinator {
 
         return ActiveDisplaySession(
             snapshot: snapshot,
-            effectCache: effectCache,
             window: window,
             canvas: canvas,
             state: state
@@ -256,8 +252,7 @@ final class CaptureCoordinator {
             baseImage: entry.snapshot.cgImage,
             displaySize: entry.snapshot.displaySize,
             selectionRect: entry.state.selectionRect,
-            annotations: entry.state.annotations,
-            effectCache: entry.effectCache
+            annotations: entry.state.annotations
         ) else {
             entry.state.statusMessage = StatusBanner(message: String(localized: "生成图片失败，请重试"), isError: true, retryAction: .copyImage)
             entry.canvas.refreshToolbarLayout()
@@ -284,8 +279,7 @@ final class CaptureCoordinator {
             baseImage: entry.snapshot.cgImage,
             displaySize: entry.snapshot.displaySize,
             selectionRect: entry.state.selectionRect,
-            annotations: entry.state.annotations,
-            effectCache: entry.effectCache
+            annotations: entry.state.annotations
         ) else {
             entry.state.statusMessage = StatusBanner(message: String(localized: "生成图片失败，请重试"), isError: true, retryAction: .savePNG)
             entry.canvas.refreshToolbarLayout()
@@ -347,8 +341,7 @@ final class CaptureCoordinator {
             baseImage: entry.snapshot.cgImage,
             displaySize: entry.snapshot.displaySize,
             selectionRect: selectionRect,
-            annotations: annotations,
-            effectCache: entry.effectCache
+            annotations: annotations
         ) else {
             entry.state.statusMessage = StatusBanner(message: String(localized: "无法准备识别区域，请重试"), isError: true, retryAction: .ocr)
             entry.canvas.refreshToolbarLayout()

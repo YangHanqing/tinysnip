@@ -47,7 +47,6 @@ final class OverlayCanvasView: NSView {
     }
 
     private let snapshot: DisplaySnapshot
-    private let effectCache: EffectImageCache
     private let session: CaptureSessionState
     private let actions: OverlayCanvasActions
 
@@ -71,12 +70,10 @@ final class OverlayCanvasView: NSView {
     init(
         frame frameRect: NSRect,
         snapshot: DisplaySnapshot,
-        effectCache: EffectImageCache,
         session: CaptureSessionState,
         actions: OverlayCanvasActions
     ) {
         self.snapshot = snapshot
-        self.effectCache = effectCache
         self.session = session
         self.actions = actions
         super.init(frame: frameRect)
@@ -319,7 +316,7 @@ final class OverlayCanvasView: NSView {
                 items,
                 in: context,
                 displaySize: snapshot.displaySize,
-                effectCache: effectCache
+                imagePixelSize: snapshot.pixelSize
             )
 
             // Selected annotation, plus every box from the redact operation the level picker edits.

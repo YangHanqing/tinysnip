@@ -95,25 +95,6 @@ enum RedactLevel: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Gaussian blur radius in display points. Rendered sigma is this times the screen scale:
-    /// 4 / 8 / 16 px at 1x, 8 / 16 / 32 px at 2x.
-    var blurRadius: CGFloat {
-        switch self {
-        case .light: 4.0
-        case .medium: 8.0
-        case .heavy: 16.0
-        }
-    }
-
-    /// Subtle frosted-glass veil opacity layered on top of Gaussian blur.
-    var blurVeilAlpha: CGFloat {
-        switch self {
-        case .light: 0.03
-        case .medium: 0.05
-        case .heavy: 0.08
-        }
-    }
-
     /// Mosaic cell size in display points. Rendered blocks are 4 / 8 / 16 px at 1x
     /// and 8 / 16 / 32 px at 2x.
     var mosaicScale: CGFloat {
