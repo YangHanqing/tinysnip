@@ -303,7 +303,7 @@ final class OverlayCanvasView: NSView {
         if session.phase == .editing, session.selectionRect.width >= 1, session.selectionRect.height >= 1 {
             context.saveGState()
             AnnotationRenderer.clipToExportSelection(
-                session.selectionRect,
+                selectionRect: session.selectionRect,
                 in: context,
                 displaySize: snapshot.displaySize,
                 imagePixelSize: snapshot.pixelSize
