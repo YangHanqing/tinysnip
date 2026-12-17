@@ -68,7 +68,7 @@ enum RedactStyle: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .blur: String(localized: "装饰性模糊")
+        case .blur: String(localized: "毛玻璃遮盖")
         case .mosaic: String(localized: "隐私遮盖")
         case .solidCover: String(localized: "实色遮盖")
         }

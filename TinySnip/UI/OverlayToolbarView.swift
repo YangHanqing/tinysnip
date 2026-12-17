@@ -116,7 +116,7 @@ struct OverlayToolbarView: View {
             .accessibilityLabel("文字")
             toolButton(
                 systemImage: session.selectedRedactStyle.systemImage,
-                help: "隐私遮盖或装饰性模糊",
+                help: "隐私遮盖或毛玻璃遮盖",
                 isActive: session.activeTool == .redact
             ) {
                 session.selectTool(.redact)
@@ -217,7 +217,7 @@ struct OverlayToolbarView: View {
                         }
                         .help(style == .mosaic
                               ? String(localized: "不透明方块会完全替换遮盖区域内的原图像素。")
-                              : String(localized: "装饰性模糊仍取样原图，不适合隐藏敏感信息。"))
+                              : String(localized: "不透明的毛玻璃纹理会完全替换原图像素。"))
                     }
                 }
             }
@@ -379,7 +379,7 @@ struct OverlayToolbarView: View {
                 }
                 .help(session.selectedRedactStyle == .mosaic
                       ? String(localized: "只改变方块大小，各档都完全遮盖。")
-                      : String(localized: "虚化等级：\(level.title)"))
+                      : String(localized: "各档只改变毛玻璃外观，遮盖始终不透明。"))
             }
         }
     }

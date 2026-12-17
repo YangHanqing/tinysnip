@@ -4,14 +4,14 @@
 
 A lightweight **native macOS** menu bar screenshot tool combining region and window capture, instant annotation, redaction, and on-device OCR.
 
-Trigger the global shortcut to select a region or snap to any window, annotate on the spot with arrows, rectangles/ellipses, freehand brush, Chinese/English text, or use Privacy Cover and Decorative Blur. Press `Enter` to copy the image, extract text with local OCR, or save as a PNG.
+Trigger the global shortcut to select a region or snap to any window, annotate on the spot with arrows, rectangles/ellipses, freehand brush, Chinese/English text, or use Privacy Cover and Frosted Glass Cover. Press `Enter` to copy the image, extract text with local OCR, or save as a PNG.
 
 ## Features
 
 - **Region & Window Capture**: Launch from the global shortcut or menu bar. Hover highlights capturable windows for one-click selection, dragging starts free-form selection at any time, and selections can be moved or resized from 8 handles. Also includes "Capture Current Screen" targeting the display under the cursor.
 - **Multi-Display & Mixed-DPI**: Each display is captured independently, preserving native pixel sharpness across Retina and mixed-DPI setups.
 - **On-Spot Annotation**: Arrows, shapes (rectangle / ellipse; hold `Shift` for squares and circles), freehand brush, and text (full Simplified Chinese IME composition support and re-editing). Select, move, or delete individual annotations and undo changes with `⌘Z`.
-- **Redaction**: Privacy Cover is the default, and Decorative Blur is also available. Both have three levels with a live preview. TinySnip keeps the style you previously chose.
+- **Redaction**: Privacy Cover is the default, and Frosted Glass Cover is also available. Both have three levels with a live preview. TinySnip keeps the style you previously chose.
 - **Copy and Export**: Press `Enter` to copy the image or export it as PNG. On-device Apple Vision OCR preserves line breaks in Simplified Chinese, English, and mixed text.
 - **Edit and Translate Recognized Text**: Open the editor from the recognition notification to revise the text or compare the source and translation side by side. On-device System Translation is available on macOS 15 or later. Configure an OpenAI-compatible endpoint in Settings ▸ Translation to use AI Translation.
 - **Interface Languages**: Simplified Chinese, Traditional Chinese, and English, based on your macOS language preferences.
@@ -32,10 +32,12 @@ Trigger the global shortcut to select a region or snap to any window, annotate o
 
 ## Before You Share a Screenshot
 
-- **Privacy Cover (default)**: Replaces covered pixels with fully opaque mosaic tiles generated without sampling the original image. The small, medium, and large options differ only in tile size. All three are equally opaque. Decorative Blur on the same screenshot won’t sample the original pixels already hidden by Privacy Cover.
-- **Decorative Blur**: Uses the original image to create a frosted effect. Use it to soften a background, not to hide sensitive information. Blur and ordinary pixelation that use the original pixels can still reveal text. [PoPETs research](https://petsymposium.org/popets/2016/popets-2016-0047.php)
+- **Privacy Cover (default)**: Replaces covered pixels with opaque mosaic tiles. Fine, Medium, and Coarse change only the tile size.
+- **Frosted Glass Cover**: Keeps the frosted look with an opaque texture rather than blurring or sampling the screenshot. The three levels change the appearance, not the coverage or opacity.
 
-For names, account numbers, or verification codes, turn off **Recognized text only** and use Privacy Cover over the entire field with a little extra room. OCR can miss text, and covering only the letters can still reveal their length, position, or context. Zoom in on the copied or exported image to check the coverage before sharing it, and share that image rather than the original.
+Neither style uses the covered pixels to generate its pattern. This change does not affect images already exported. If you previously used source-image blur or pixelation, reapply a cover to the original before sharing. Blur and ordinary pixelation that use the original pixels can still reveal text. [PoPETs research](https://petsymposium.org/popets/2016/popets-2016-0047.php)
+
+For names, account numbers, or verification codes, turn off **Recognized text only** and use either style over the entire field with a little extra room. OCR can miss text, and covering only the letters can still reveal their length, position, or context. Zoom in on the copied or exported image to check the coverage before sharing it, and share that image rather than the original.
 
 ## Download and Install
 

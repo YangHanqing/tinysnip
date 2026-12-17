@@ -17,34 +17,34 @@
         }
       }
     },
-    "装饰性模糊": {
+    "毛玻璃遮盖": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Decorative Blur"
+            "value": "Frosted Glass Cover"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "裝飾性模糊"
+            "value": "毛玻璃遮蓋"
           }
         }
       }
     },
-    "隐私遮盖或装饰性模糊": {
+    "隐私遮盖或毛玻璃遮盖": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Privacy cover or decorative blur"
+            "value": "Privacy cover or frosted glass cover"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "隱私遮蓋或裝飾性模糊"
+            "value": "隱私遮蓋或毛玻璃遮蓋"
           }
         }
       }
@@ -65,18 +65,18 @@
         }
       }
     },
-    "装饰性模糊仍取样原图，不适合隐藏敏感信息。": {
+    "不透明的毛玻璃纹理会完全替换原图像素。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Decorative blur uses the original image. Don’t use it to hide sensitive information."
+            "value": "An opaque frosted texture replaces the original pixels."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "裝飾性模糊仍會取樣原圖，不適合隱藏敏感資訊。"
+            "value": "不透明的毛玻璃紋理會完全取代原始像素。"
           }
         }
       }
@@ -2993,18 +2993,18 @@
         }
       }
     },
-    "虚化等级：%@": {
+    "各档只改变毛玻璃外观，遮盖始终不透明。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Blur level: %@"
+            "value": "Changes the look only. Every level is fully opaque."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "虛化等級：%@"
+            "value": "各檔只改變毛玻璃外觀，遮蓋始終不透明。"
           }
         }
       }
