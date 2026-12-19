@@ -50,13 +50,13 @@ struct PrivacyRedactionGrid {
     }
 }
 
-/// A single coarse color for each mosaic, never a per-tile measurement.
-struct PrivacyMosaicTone {
+/// A single coarse color for each cover, never a per-tile measurement.
+struct PrivacyCoverTone {
     let red: Int
     let green: Int
     let blue: Int
 
-    static let neutral = PrivacyMosaicTone(red: 176, green: 176, blue: 176)
+    static let neutral = PrivacyCoverTone(red: 176, green: 176, blue: 176)
 
     func pixel(delta: Int) -> (UInt8, UInt8, UInt8) {
         func component(_ value: Int) -> UInt8 {
@@ -64,17 +64,22 @@ struct PrivacyMosaicTone {
         }
         return (component(red), component(green), component(blue))
     }
+
+    var opaqueColor: CGColor {
+        let (r, g, b) = pixel(delta: 0)
+        return CGColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+    }
 }
 
 /// Reads only single native pixels that stay visible in this export. Filtering
 /// against all outward-rounded covers also excludes overlapping and adjacent
 /// masks. No resampling kernel can reach back into a protected rectangle.
-struct PrivacyMosaicSampler {
+struct PrivacyCoverToneSampler {
     let image: CGImage
     let visiblePixels: CGRect
     let coveredPixels: [CGRect]
 
-    func tone(around pixels: CGRect) -> PrivacyMosaicTone {
+    func tone(around pixels: CGRect) -> PrivacyCoverTone {
         let visibleCover = pixels.intersection(visiblePixels)
         guard !visibleCover.isEmpty, !visibleCover.isNull,
               let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -86,7 +91,7 @@ struct PrivacyMosaicSampler {
 
         pixel.interpolationQuality = .none
         pixel.setBlendMode(.copy)
-        var samples: [(luma: Int, tone: PrivacyMosaicTone)] = []
+        var samples: [(luma: Int, tone: PrivacyCoverTone)] = []
         func sample(x: CGFloat, y: CGFloat) {
             let point = CGPoint(x: x.rounded(.down), y: y.rounded(.down))
             let center = CGPoint(x: point.x + 0.5, y: point.y + 0.5)
@@ -97,7 +102,7 @@ struct PrivacyMosaicSampler {
             guard bytes[3] == 255 else { return }
             let r = Int(bytes[0]), g = Int(bytes[1]), b = Int(bytes[2])
             func coarse(_ value: Int) -> Int { ((value + 4) / 8) * 8 }
-            samples.append((r * 3 + g * 6 + b, PrivacyMosaicTone(red: coarse(r), green: coarse(g), blue: coarse(b))))
+            samples.append((r * 3 + g * 6 + b, PrivacyCoverTone(red: coarse(r), green: coarse(g), blue: coarse(b))))
         }
 
         for fraction in [CGFloat(0.2), 0.5, 0.8] {
@@ -114,32 +119,28 @@ struct PrivacyMosaicSampler {
     }
 }
 
-/// Both textures remain opaque. Only the mosaic palette can use a coarse
-/// tone from unmasked surroundings; the tile pattern itself is independent.
+/// Both covers replace the raster with an opaque fill before drawing any
+/// synthetic detail. Frost's alpha is only relative to that replacement fill.
 enum PrivacyCoverRenderer {
-    private typealias RGB = (UInt8, UInt8, UInt8)
+    private typealias RGBA = (UInt8, UInt8, UInt8, UInt8)
     private static let mosaicSide = 16
     private static let mosaicDeltas = [-12, -8, -4, 0, 4, 8]
 
-    // Tile-sized static data, not a bitmap of the screenshot. Periodic soft
-    // highlights and restrained grain suggest frosted glass, without letting
-    // any colors, contrast or glyph shapes through. Strength is purely visual.
+    // Static highlight/shadow tiles are reused independently of the sampled tone.
     private static let frostSide = 192
-    private static let frostLight = makeFrostedTile(base: (181, 196, 204), sheen: 13, grain: 2)
-    private static let frostMedium = makeFrostedTile(base: (157, 177, 190), sheen: 17, grain: 3)
-    private static let frostHeavy = makeFrostedTile(base: (130, 154, 171), sheen: 19, grain: 4)
+    private static let frostLight = makeFrostedTile(sheen: 9, grain: 1)
+    private static let frostMedium = makeFrostedTile(sheen: 14, grain: 2)
+    private static let frostHeavy = makeFrostedTile(sheen: 20, grain: 3)
 
-    private static func makeFrostedTile(base: RGB, sheen: Double, grain: Int) -> CGImage? {
+    private static func makeFrostedTile(sheen: Double, grain: Int) -> CGImage? {
         let tau = Double.pi * 2
-        func channel(_ initial: UInt8, delta: Int) -> UInt8 {
-            UInt8(clamping: Int(initial) + delta)
-        }
         return makeTile(side: frostSide) { x, y in
             let u = Double(x) / Double(frostSide), v = Double(y) / Double(frostSide)
             let diffuse = 0.64 * cos((u + v) * tau) + 0.36 * sin((u - 2 * v) * tau)
             let fleck = Int(textureHash(x, y) % UInt32(2 * grain + 1)) - grain
             let delta = Int((diffuse * sheen).rounded()) + fleck
-            return (channel(base.0, delta: delta), channel(base.1, delta: delta), channel(base.2, delta: delta))
+            let shade: UInt8 = delta < 0 ? 0 : 255
+            return (shade, shade, shade, UInt8(clamping: abs(delta)))
         }
     }
 
@@ -151,16 +152,16 @@ enum PrivacyCoverRenderer {
         return index
     }
 
-    private static func makeTile(side: Int, pixel: (Int, Int) -> RGB) -> CGImage? {
+    private static func makeTile(side: Int, pixel: (Int, Int) -> RGBA) -> CGImage? {
         var bytes: [UInt8] = []
         bytes.reserveCapacity(side * side * 4)
         for y in 0..<side {
             for x in 0..<side {
-                let (r, g, b) = pixel(x, y)
+                let (r, g, b, alpha) = pixel(x, y)
                 bytes.append(r)
                 bytes.append(g)
                 bytes.append(b)
-                bytes.append(255)
+                bytes.append(alpha)
             }
         }
         guard let provider = CGDataProvider(data: Data(bytes) as CFData),
@@ -174,7 +175,7 @@ enum PrivacyCoverRenderer {
     }
 
     static func draw(style: RedactStyle, in rect: CGRect, level: RedactLevel,
-                     mosaicTone: PrivacyMosaicTone = .neutral, context: CGContext) {
+                     tone: PrivacyCoverTone = .neutral, context: CGContext) {
         let tile: CGImage?
         let tileLength: CGFloat
         let fallback: CGColor
@@ -186,14 +187,15 @@ enum PrivacyCoverRenderer {
             case .heavy: tile = frostHeavy
             }
             tileLength = CGFloat(frostSide)
-            fallback = CGColor(srgbRed: 0.62, green: 0.69, blue: 0.74, alpha: 1)
+            fallback = tone.opaqueColor
         case .mosaic:
             tile = makeTile(side: mosaicSide) { x, y in
-                mosaicTone.pixel(delta: mosaicDeltas[Int(textureHash(x, y) % UInt32(mosaicDeltas.count))])
+                let delta = mosaicDeltas[Int(textureHash(x, y) % UInt32(mosaicDeltas.count))]
+                let (r, g, b) = tone.pixel(delta: delta)
+                return (r, g, b, 255)
             }
             tileLength = CGFloat(mosaicSide) * level.mosaicScale
-            let (r, g, b) = mosaicTone.pixel(delta: 0)
-            fallback = CGColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+            fallback = tone.opaqueColor
         case .solidCover:
             tile = nil
             tileLength = 0
@@ -213,6 +215,9 @@ enum PrivacyCoverRenderer {
         guard let tile else { return }
 
         context.clip(to: rect)
+        // Blend frosting only onto the opaque replacement just drawn above.
+        // Do not copy the translucent texture directly onto the destination.
+        if style == .blur { context.setBlendMode(.normal) }
         context.interpolationQuality = .none
         let visible = rect.intersection(context.boundingBoxOfClipPath)
         guard !visible.isEmpty, !visible.isNull else { return }

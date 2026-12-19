@@ -48,15 +48,15 @@ enum AnnotationRenderer {
                   let pixels = grid.pixelsCovering(rect) else { return nil }
             return (style, level, pixels)
         }
-        let sampler = PrivacyMosaicSampler(image: baseImage, visiblePixels: visiblePixels, coveredPixels: covers.map(\.pixels))
+        let sampler = PrivacyCoverToneSampler(image: baseImage, visiblePixels: visiblePixels, coveredPixels: covers.map(\.pixels))
         // Retain the prior layer precedence: glass, mosaic, then solid cover.
         let drawingBounds = context.boundingBoxOfClipPath
         for layer in [RedactStyle.blur, .mosaic, .solidCover] {
             for (style, level, pixels) in covers where style == layer {
                 let destination = PrivacyRedactionGrid.wholeDevicePixels(grid.displayRect(forPixels: pixels), in: context)
                 guard drawingBounds.intersects(destination) else { continue }
-                let tone = style == .mosaic ? sampler.tone(around: pixels) : .neutral
-                PrivacyCoverRenderer.draw(style: style, in: destination, level: level, mosaicTone: tone, context: context)
+                let tone = style == .solidCover ? .neutral : sampler.tone(around: pixels)
+                PrivacyCoverRenderer.draw(style: style, in: destination, level: level, tone: tone, context: context)
             }
         }
 

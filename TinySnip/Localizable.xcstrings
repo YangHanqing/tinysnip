@@ -1,22 +1,6 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    "隐私遮盖": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Privacy Cover"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "隱私遮蓋"
-          }
-        }
-      }
-    },
     "毛玻璃遮盖": {
       "localizations": {
         "en": {
@@ -33,18 +17,18 @@
         }
       }
     },
-    "隐私遮盖或毛玻璃遮盖": {
+    "马赛克或毛玻璃遮盖": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Privacy cover or frosted glass cover"
+            "value": "Mosaic or frosted glass cover"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "隱私遮蓋或毛玻璃遮蓋"
+            "value": "馬賽克或毛玻璃遮蓋"
           }
         }
       }

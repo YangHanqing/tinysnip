@@ -116,7 +116,7 @@ struct OverlayToolbarView: View {
             .accessibilityLabel("文字")
             toolButton(
                 systemImage: session.selectedRedactStyle.systemImage,
-                help: "隐私遮盖或毛玻璃遮盖",
+                help: "马赛克或毛玻璃遮盖",
                 isActive: session.activeTool == .redact
             ) {
                 session.selectTool(.redact)

@@ -84,35 +84,43 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         }
     }
 
-    func testMosaicFollowsLightDarkAndTintedSurroundsWithoutUsingMaskedPixels() throws {
+    func testBothCoverStylesFollowLightDarkAndTintedSurrounds() throws {
         let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
         let pixels = nativeCoverage(in: fixture)
         let crop = DisplayGeometry.localRectToPixelRect(selection, displaySize: displaySize, imagePixelSize: fixture.size)
-        let annotations = [Annotation(kind: .redact(style: .mosaic, level: .heavy, rect: protected))]
         let backgrounds: [(UInt8, UInt8, UInt8)] = [(255, 255, 255), (22, 26, 30), (184, 218, 244)]
         for background in backgrounds {
             let a = try makeInput(fixture, protectedPixels: pixels, useBrightSecret: false, background: background)
             let b = try makeInput(fixture, protectedPixels: pixels, useBrightSecret: true, background: background)
-            let cover = try Raster(composite(a, fixture: fixture, annotations: annotations))
-            XCTAssertEqual(cover, try Raster(composite(b, fixture: fixture, annotations: annotations)))
             let x = Int(pixels.midX - crop.minX), y = Int(pixels.midY - crop.minY)
-            let rgba = cover.rgba(x: x, y: y)
-            XCTAssertEqual(rgba[3], 255)
-            for (value, expected) in zip(rgba.prefix(3), [background.0, background.1, background.2]) {
-                XCTAssertLessThan(abs(Int(value) - Int(expected)), 26)
+            for style in [RedactStyle.mosaic, .blur] {
+                for level in RedactLevel.allCases {
+                    let annotations = [Annotation(kind: .redact(style: style, level: level, rect: protected))]
+                    let cover = try Raster(composite(a, fixture: fixture, annotations: annotations))
+                    XCTAssertEqual(cover, try Raster(composite(b, fixture: fixture, annotations: annotations)))
+                    let rgba = cover.rgba(x: x, y: y)
+                    XCTAssertEqual(rgba[3], 255)
+                    for (value, expected) in zip(rgba.prefix(3), [background.0, background.1, background.2]) {
+                        XCTAssertLessThan(abs(Int(value) - Int(expected)), 28, "\(style) \(level) on \(background)")
+                    }
+                }
             }
         }
     }
 
-    func testWholeCropMosaicCannotTakeColorFromOutsideExport() throws {
+    func testWholeCropCoversCannotTakeColorFromOutsideExport() throws {
         let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
         let crop = DisplayGeometry.localRectToPixelRect(selection, displaySize: displaySize, imagePixelSize: fixture.size)
         let a = try makeInput(fixture, protectedPixels: crop, useBrightSecret: false, background: (255, 255, 255))
         let b = try makeInput(fixture, protectedPixels: crop, useBrightSecret: true, background: (12, 16, 20))
-        let full = [Annotation(kind: .redact(style: .mosaic, rect: selection))]
-        let first = try Raster(composite(a, fixture: fixture, annotations: full))
-        XCTAssertEqual(first, try Raster(composite(b, fixture: fixture, annotations: full)))
-        assertOpaque(first, at: CGRect(origin: .zero, size: crop.size), label: "No pixels available to sample")
+        for style in [RedactStyle.mosaic, .blur] {
+            for level in RedactLevel.allCases {
+                let full = [Annotation(kind: .redact(style: style, level: level, rect: selection))]
+                let first = try Raster(composite(a, fixture: fixture, annotations: full))
+                XCTAssertEqual(first, try Raster(composite(b, fixture: fixture, annotations: full)))
+                assertOpaque(first, at: CGRect(origin: .zero, size: crop.size), label: "No pixels available to sample")
+            }
+        }
     }
 
     func testFrostedGlassNeverPaintsOutsideOutwardNativeCoverage() throws {
