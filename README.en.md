@@ -13,7 +13,7 @@ Trigger the global shortcut to select a region or snap to any window, annotate o
 - **On-Spot Annotation**: Arrows, shapes (rectangle / ellipse; hold `Shift` for squares and circles), freehand brush, and text (full Simplified Chinese IME composition support and re-editing). Select, move, or delete individual annotations and undo changes with `⌘Z`.
 - **Redaction**: Privacy Cover is the default, and Frosted Glass Cover is also available. Both have three levels with a live preview. TinySnip keeps the style you previously chose.
 - **Copy and Export**: Press `Enter` to copy the image or export it as PNG. On-device Apple Vision OCR preserves line breaks in Simplified Chinese, English, and mixed text.
-- **Edit and Translate Recognized Text**: Open the editor from the recognition notification to revise the text or compare the source and translation side by side. On-device System Translation is available on macOS 15 or later. Configure an OpenAI-compatible endpoint in Settings ▸ Translation to use AI Translation.
+- **Edit and Translate Recognized Text**: Open the editor from the recognition notification. Press Return or click the translation icon to see System Translation (macOS 15 or later) and AI Translation below the source. Press Shift + Return for a new line. Once you configure an OpenAI-compatible endpoint in Settings ▸ Translation, each translation sends the source text to that endpoint.
 - **Interface Languages**: Simplified Chinese, Traditional Chinese, and English, based on your macOS language preferences.
 - **Lightweight Menu Bar App**: Adapts to Light/Dark appearance, customizable global shortcut with conflict detection, and optional Launch at Login.
 

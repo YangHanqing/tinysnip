@@ -1137,6 +1137,38 @@
         }
       }
     },
+    "回车翻译，Shift + 回车换行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return to translate, Shift + Return for a new line"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 Return 翻譯，Shift + Return 換行"
+          }
+        }
+      }
+    },
+    "回车翻译并将原文发送到配置的 AI 接口，Shift + 回车换行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return to translate and send the source to your AI endpoint, Shift + Return for a new line"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 Return 翻譯並將原文傳送至設定的 AI 端點，Shift + Return 換行"
+          }
+        }
+      }
+    },
     "原文": {
       "localizations": {
         "en": {

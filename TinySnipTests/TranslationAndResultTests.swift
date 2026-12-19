@@ -1,3 +1,5 @@
+import AppKit
+import Carbon.HIToolbox
 import Foundation
 import os
 import XCTest
@@ -18,15 +20,64 @@ final class TranslationAndResultTests: XCTestCase {
         model.prepare(text: "Original source", initialMode: .edit)
         model.sourceLanguage = "en"
         model.targetLanguage = "en"
-        model.switchMode(to: .translate)
-        XCTAssertTrue(model.canCopyActiveTranslation)
+        XCTAssertFalse(model.showsTranslations)
+        model.translate()
+        XCTAssertTrue(model.showsTranslations)
+        XCTAssertTrue(model.showAIConfigPrompt)
+        XCTAssertEqual(model.systemTranslatedText, "Original source")
 
         model.sourceText = "Revised source"
-        XCTAssertFalse(model.canCopyActiveTranslation)
-        XCTAssertTrue(model.activeTranslatedText.isEmpty)
+        XCTAssertFalse(model.showAIConfigPrompt)
+        XCTAssertTrue(model.systemTranslatedText.isEmpty)
 
         model.translate()
-        XCTAssertEqual(model.activeTranslatedText, "Revised source")
+        XCTAssertEqual(model.systemTranslatedText, "Revised source")
+    }
+
+    @MainActor
+    func testTranslateEntryAndNewSession() {
+        let model = OCRResultViewModel()
+        var expansions = 0
+        model.onExpand = { expansions += 1 }
+        model.prepare(text: "   ", initialMode: .translate)
+        XCTAssertFalse(model.showsTranslations)
+        model.prepare(text: "Hello", initialMode: .translate)
+        XCTAssertTrue(model.showsTranslations)
+        XCTAssertTrue(model.showAIConfigPrompt)
+        XCTAssertEqual(model.isSystemTranslating, OCRResultViewModel.supportsSystemTranslation)
+        model.cancelAllTranslations()
+        model.translate()
+        XCTAssertEqual(expansions, 1)
+        model.prepare(text: "Hello", initialMode: .edit)
+        XCTAssertFalse(model.showsTranslations)
+        XCTAssertFalse(model.isTranslating)
+        XCTAssertFalse(model.showAIConfigPrompt)
+        model.swapLanguages()
+        XCTAssertFalse(model.showsTranslations)
+    }
+
+    @MainActor
+    func testEditorReturnShortcuts() throws {
+        let editor = ResultNSTextView(frame: NSRect(x: 0, y: 0, width: 250, height: 100))
+        var translations = 0
+        var copies = 0
+        editor.onReturn = { translations += 1 }
+        editor.onCommandReturn = { copies += 1 }
+        func press(_ flags: NSEvent.ModifierFlags = [], key: Int = kVK_Return) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: UInt16(key)
+            ))
+            editor.keyDown(with: event)
+        }
+        try press()
+        try press(.numericPad, key: kVK_ANSI_KeypadEnter)
+        try press(.shift)
+        try press(.command)
+        XCTAssertEqual(translations, 2)
+        XCTAssertEqual(copies, 1)
+        XCTAssertEqual(editor.string, "\n")
     }
 
     // MARK: - LanguageTools

@@ -1,38 +1,15 @@
 import AppKit
 import SwiftUI
 
-enum OCRResultMode: String, CaseIterable, Identifiable, Sendable {
+enum OCRResultMode {
     case edit
     case translate
-
-    var id: Self { self }
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .edit: "编辑文本"
-        case .translate: "翻译文本"
-        }
-    }
-}
-
-enum TranslationProvider: String, CaseIterable, Identifiable, Sendable {
-    case system
-    case ai
-
-    var id: Self { self }
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .system: "系统翻译"
-        case .ai: "AI 翻译"
-        }
-    }
 }
 
 @MainActor
 @Observable
 final class OCRResultViewModel {
-    var mode: OCRResultMode = .edit
+    private(set) var showsTranslations = false
     private(set) var sessionID = UUID()
     var sourceText = "" {
         didSet {
@@ -41,6 +18,7 @@ final class OCRResultViewModel {
             }
         }
     }
+    private var hasRequestedTranslation = false
     var mergeLineBreaks: Bool = true
     var sourceLanguage: String = "en"
     var targetLanguage: String = "zh-Hans"
@@ -57,13 +35,13 @@ final class OCRResultViewModel {
     var aiErrorMessage: String?
     var showAIConfigPrompt: Bool = false
 
-    var activeProvider: TranslationProvider = .system
     var clipboardError: String?
 
     @ObservationIgnored private var _systemEngine: AnyObject?
     @ObservationIgnored private var activeSystemJobID: UUID?
     @ObservationIgnored private var aiTask: Task<Void, Never>?
     @ObservationIgnored private var languageLoadTask: Task<Void, Never>?
+    @ObservationIgnored var onExpand: (() -> Void)?
     @ObservationIgnored var onRequestClose: (() -> Void)?
 
     @available(macOS 15.0, *)
@@ -90,25 +68,11 @@ final class OCRResultViewModel {
         mergeLineBreaks ? LanguageTools.mergeWrappedLines(sourceText) : sourceText
     }
 
-    var activeTranslatedText: String {
-        activeProvider == .ai ? aiTranslatedText : systemTranslatedText
-    }
-
     var hasSourceText: Bool {
         !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    var isActiveTranslationRunning: Bool {
-        activeProvider == .ai ? isAITranslating : isSystemTranslating
-    }
-
-    var activeTranslationError: String? {
-        activeProvider == .ai ? aiErrorMessage : systemErrorMessage
-    }
-
-    var canCopyActiveTranslation: Bool {
-        !isActiveTranslationRunning && !activeTranslatedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
+    var isTranslating: Bool { isSystemTranslating || isAITranslating }
 
     var pickerLanguages: [String] {
         var list = availableLanguages
@@ -124,37 +88,17 @@ final class OCRResultViewModel {
             clearResultsAndErrors()
         }
         sourceText = text
-        mode = initialMode
+        showsTranslations = false
         let detected = LanguageTools.detectLanguage(of: text)
         sourceLanguage = detected
         targetLanguage = LanguageTools.defaultTarget(forSource: detected)
 
-        activeProvider = Self.supportsSystemTranslation ? .system : .ai
         if #available(macOS 15.0, *) {
             loadSupportedLanguages()
-            if initialMode == .translate, hasSourceText {
-                runSystemTranslation()
-            }
-        } else {
-            availableLanguages = LanguageTools.fallbackSupportedLanguages
         }
-    }
-
-    func switchMode(to newMode: OCRResultMode) {
-        guard mode != newMode else { return }
-        clipboardError = nil
-        mode = newMode
-        if newMode == .translate, activeProvider == .system,
-           hasSourceText, systemTranslatedText.isEmpty,
-           !isSystemTranslating, systemErrorMessage == nil {
-            runSystemTranslation()
+        if initialMode == .translate {
+            translate()
         }
-    }
-
-    func selectProvider(_ provider: TranslationProvider) {
-        guard provider != activeProvider else { return }
-        activeProvider = provider
-        clipboardError = nil
     }
 
     func swapLanguages() {
@@ -165,23 +109,26 @@ final class OCRResultViewModel {
     }
 
     func translationOptionsChanged() {
+        let refresh = hasRequestedTranslation
         clearResultsAndErrors()
-        if activeProvider == .system, hasSourceText {
-            runSystemTranslation()
+        if refresh {
+            translate()
         }
     }
 
     func translate() {
-        guard hasSourceText, !isActiveTranslationRunning else { return }
+        guard hasSourceText, !isTranslating else { return }
         clipboardError = nil
-        if activeProvider == .ai {
-            triggerAITranslation()
-        } else {
-            runSystemTranslation()
+        if !showsTranslations {
+            showsTranslations = true
+            onExpand?()
         }
+        runSystemTranslation()
+        triggerAITranslation()
     }
 
     private func clearResultsAndErrors() {
+        hasRequestedTranslation = false
         cancelAllTranslations()
         systemTranslatedText = ""
         systemErrorMessage = nil
@@ -191,8 +138,8 @@ final class OCRResultViewModel {
         clipboardError = nil
     }
 
-    private func runSystemTranslation() {
-        guard #available(macOS 15.0, *) else { return }
+    func runSystemTranslation() {
+        guard #available(macOS 15.0, *), !isSystemTranslating else { return }
         let input = effectiveSourceText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else {
             systemTranslatedText = ""
@@ -201,11 +148,11 @@ final class OCRResultViewModel {
             return
         }
 
+        hasRequestedTranslation = true
         if LanguageTools.sameLanguage(sourceLanguage, targetLanguage) {
             systemTranslatedText = effectiveSourceText
             systemErrorMessage = nil
             isSystemTranslating = false
-            activeProvider = .system
             return
         }
 
@@ -225,7 +172,8 @@ final class OCRResultViewModel {
         )
     }
 
-    private func triggerAITranslation() {
+    func triggerAITranslation() {
+        guard !isAITranslating else { return }
 
         clipboardError = nil
         showAIConfigPrompt = false
@@ -237,9 +185,9 @@ final class OCRResultViewModel {
             return
         }
 
+        hasRequestedTranslation = true
         let settings = AppSettings.shared
         guard settings.hasAIEndpointAndModel else {
-            activeProvider = .ai
             showAIConfigPrompt = true
             return
         }
@@ -255,7 +203,6 @@ final class OCRResultViewModel {
         let textToTranslate = effectiveSourceText
 
         aiTask?.cancel()
-        activeProvider = .ai
         isAITranslating = true
         aiTranslatedText = ""
 
@@ -314,33 +261,10 @@ final class OCRResultViewModel {
         cancelAITranslation()
     }
 
-    func copyEditedAndClose(screen: NSScreen?) {
-        guard hasSourceText else { return }
-        copyText(sourceText, toast: String(localized: "已复制文字"), closeAfter: true, screen: screen)
-    }
+    func copy(_ text: String, isSource: Bool, closeAfter: Bool, screen: NSScreen?) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let toast = isSource ? String(localized: "已复制原文") : String(localized: "已复制译文")
 
-    func copyTranslationAndClose(screen: NSScreen?) {
-        guard canCopyActiveTranslation else { return }
-        copyText(activeTranslatedText, toast: String(localized: "已复制译文"), closeAfter: true, screen: screen)
-    }
-
-    func copySourceText(screen: NSScreen?) {
-        guard hasSourceText else { return }
-        copyText(sourceText, toast: String(localized: "已复制原文"), closeAfter: false, screen: screen)
-    }
-
-    func handleCommandReturn(screen: NSScreen?) {
-        switch mode {
-        case .edit:
-            copyEditedAndClose(screen: screen)
-        case .translate:
-            if canCopyActiveTranslation {
-                copyTranslationAndClose(screen: screen)
-            }
-        }
-    }
-
-    private func copyText(_ text: String, toast: String, closeAfter: Bool, screen: NSScreen?) {
         do {
             try DeliveryService.copyText(text)
             clipboardError = nil
@@ -414,9 +338,12 @@ final class OCRResultWindowController {
         ToastHUD.dismiss()
         let targetScreen = screen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
 
-        viewModel.prepare(text: text, initialMode: initialMode)
-
         let window = ensureWindow(on: targetScreen)
+        window.contentMinSize = NSSize(width: 560, height: 250)
+        if !window.styleMask.contains(.fullScreen) {
+            window.setContentSize(NSSize(width: window.frame.width, height: 260))
+        }
+        viewModel.prepare(text: text, initialMode: initialMode)
 
         if let targetScreen {
             centerWindow(window, on: targetScreen)
@@ -441,7 +368,7 @@ final class OCRResultWindowController {
             return existing
         }
 
-        let size = NSSize(width: 820, height: 460)
+        let size = NSSize(width: 640, height: 260)
         let origin = centeredOrigin(for: size, on: screen)
         let panel = OCRResultPanel(
             contentRect: NSRect(origin: origin, size: size),
@@ -453,13 +380,27 @@ final class OCRResultWindowController {
         panel.titlebarSeparatorStyle = .line
         panel.isMovableByWindowBackground = true
         panel.isReleasedWhenClosed = false
-        panel.contentMinSize = NSSize(width: 700, height: 360)
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.level = .normal
         panel.onEscape = { [weak self] in
             self?.dismiss()
         }
-        installModePicker(on: panel)
+        viewModel.onExpand = { [weak panel] in
+            guard let panel else { return }
+            let system = OCRResultViewModel.supportsSystemTranslation
+            panel.contentMinSize = NSSize(width: 560, height: system ? 470 : 340)
+            guard !panel.styleMask.contains(.fullScreen) else { return }
+            var frame = panel.frame
+            let top = frame.maxY
+            frame.size.height = max(frame.height, system ? 590 : 450)
+            if let visible = panel.screen?.visibleFrame {
+                frame.size.height = min(frame.height, visible.height)
+                frame.origin.y = max(visible.minY, top - frame.height)
+            } else {
+                frame.origin.y = top - frame.height
+            }
+            panel.setFrame(frame, display: true)
+        }
 
         let rootView = OCRResultView(viewModel: viewModel) { [weak panel] in
             panel?.screen
@@ -480,16 +421,6 @@ final class OCRResultWindowController {
 
         self.window = panel
         return panel
-    }
-
-    private func installModePicker(on panel: OCRResultPanel) {
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .right
-        let host = NSHostingView(rootView: OCRResultModePicker(viewModel: viewModel))
-        host.sizingOptions = []
-        host.frame = NSRect(x: 0, y: 0, width: 236, height: 28)
-        accessory.view = host
-        panel.addTitlebarAccessoryViewController(accessory)
     }
 
     private func centerWindow(_ window: NSWindow, on screen: NSScreen) {
