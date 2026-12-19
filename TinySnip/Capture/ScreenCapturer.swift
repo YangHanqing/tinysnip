@@ -64,12 +64,12 @@ struct DisplayCaptureResult {
 struct ScreenCaptureAdapter {
     let layout: @MainActor () -> CaptureDisplayLayout
     let hasAccess: @MainActor () -> Bool
-    let windows: @MainActor (CaptureDisplay, CaptureDisplayLayout) -> [CapturableWindow]
     let imageSource: @MainActor () async throws -> CaptureImageSource
 }
 
 struct CaptureImageSource {
     let displayIDs: Set<CGDirectDisplayID>
+    let windows: @MainActor (CaptureDisplay, CaptureDisplayLayout) -> [CapturableWindow]
     let capture: @MainActor (CaptureDisplay) async throws -> CGImage
 }
 
@@ -127,7 +127,7 @@ enum ScreenCapturer {
                 firstFailure = firstFailure ?? .displayNotFound
                 continue
             }
-            let windows = adapter.windows(target, request.layout)
+            let windows = source.windows(target, request.layout)
             let image: CGImage
             do {
                 image = try await source.capture(target)
@@ -188,33 +188,53 @@ private final class SystemScreenCaptureAdapter {
         ScreenCaptureAdapter(
             layout: { self.layout() },
             hasAccess: { ScreenCapturePermission.hasAccess },
-            windows: { target, layout in
-                let primary = layout.displays.first { $0.frame.origin == .zero } ?? layout.displays.first
-                return WindowInspector.windowsOnScreen(
-                    screenFrame: target.frame, primaryDisplayHeight: primary?.frame.height ?? 0,
-                    policy: .current()
-                )
-            },
             imageSource: {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                let policy = OwnWindowCapturePolicy.current()
-                let ownApps = content.applications.filter { $0.processID == policy.processID }
-                let ownSettingsWindows = content.windows.filter {
-                    policy.includesSettingsWindow($0.windowID, ownerPID: $0.owningApplication?.processID)
+                let livePolicy = OwnWindowCapturePolicy.current()
+                let ownApp = livePolicy.ownApplication(
+                    in: content.applications, windowOwners: content.windows.compactMap(\.owningApplication),
+                    processIDOf: { $0.processID }
+                )
+                let ownCatalogWindowIDs = Set(content.windows.compactMap { window in
+                    window.owningApplication?.processID == livePolicy.processID ? window.windowID : nil
+                })
+                let policy = livePolicy.restrictingToCatalog(ownCatalogWindowIDs)
+                let ownExceptions = content.windows.filter {
+                    policy.includesOwnWindow($0.windowID, ownerPID: $0.owningApplication?.processID)
                 }
-                let excludedOwnWindows = content.windows.filter {
-                    policy.excludesOwnTransient($0.windowID, ownerPID: $0.owningApplication?.processID)
+                let otherApps = content.applications.filter { $0.processID != policy.processID }
+                let otherPIDs = Set(otherApps.map(\.processID))
+                let frozenWindows = WindowInspector.onScreenWindowList().filter { entry in
+                    guard ownApp == nil else { return true }
+                    guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t else { return false }
+                    return otherPIDs.contains(pid)
                 }
                 let displays = content.displays
                 return CaptureImageSource(
                     displayIDs: Set(displays.map(\.displayID)),
+                    windows: { target, layout in
+                        let primary = layout.displays.first { $0.frame.origin == .zero } ?? layout.displays.first
+                        return WindowInspector.capturableWindows(
+                            from: frozenWindows, screenFrame: target.frame,
+                            primaryDisplayHeight: primary?.frame.height ?? 0, policy: policy
+                        )
+                    },
                     capture: { target in
                         guard let display = displays.first(where: { $0.displayID == target.id }) else {
                             throw ScreenCaptureError.displayNotFound
                         }
-                        let filter = ownApps.isEmpty
-                            ? SCContentFilter(display: display, excludingWindows: excludedOwnWindows)
-                            : SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: ownSettingsWindows)
+                        // Exclude the whole app + add frozen content exceptions. A toast
+                        // created after cataloging still belongs to the excluded app.
+                        let filter: SCContentFilter
+                        if let ownApp {
+                            filter = SCContentFilter(display: display, excludingApplications: [ownApp], exceptingWindows: ownExceptions)
+                        } else {
+                            // If SCK omits our app token, excluding a window list
+                            // would let newly appearing overlays through. Keep
+                            // known external apps instead (SCK omits wallpaper and
+                            // Dock for this rare fallback).
+                            filter = SCContentFilter(display: display, including: otherApps, exceptingWindows: [])
+                        }
                         let config = SCStreamConfiguration()
                         config.width = max(1, Int((target.frame.width * target.scale).rounded()))
                         config.height = max(1, Int((target.frame.height * target.scale).rounded()))

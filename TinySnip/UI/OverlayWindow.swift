@@ -1,6 +1,6 @@
 import AppKit
 
-final class OverlayWindow: NSWindow {
+final class OverlayWindow: NSWindow, CaptureExcludedWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 

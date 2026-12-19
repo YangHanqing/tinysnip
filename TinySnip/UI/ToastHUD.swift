@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+private final class CaptureToastPanel: NSPanel, CaptureExcludedWindow {}
+
 @MainActor
 enum ToastHUD {
     private static var currentPanel: NSPanel?
@@ -88,7 +90,7 @@ enum ToastHUD {
             y: targetScreen.visibleFrame.minY + 84
         )
 
-        let panel = NSPanel(
+        let panel = CaptureToastPanel(
             contentRect: NSRect(origin: origin, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
