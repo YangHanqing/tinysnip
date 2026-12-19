@@ -205,6 +205,10 @@ struct SettingsView: View {
             Picker("外观", selection: $settings.appearance) {
                 ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
             }
+            Picker("界面语言", selection: $settings.interfaceLanguage) {
+                ForEach(AppLanguage.allCases) { Text($0.title).tag($0) }
+            }
+            note("重新打开 TinySnip 后生效。")
             Toggle("显示菜单栏图标", isOn: $settings.showMenuBarIcon)
             if !settings.showMenuBarIcon {
                 note("从应用启动器、Spotlight 或“应用程序”打开 TinySnip 即可进入设置，重新显示图标。截图快捷键仍然可用。")

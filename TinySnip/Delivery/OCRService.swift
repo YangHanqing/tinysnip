@@ -593,7 +593,7 @@ enum OCRService {
         append(candidates: ["zh-Hans", "zh"])
         append(candidates: ["en-US", "en"])
         append(candidates: ["zh-Hant", "zh-TW"])
-        if let preferred = Locale.preferredLanguages.first {
+        if let preferred = AppLanguage.systemPreferredLanguages.first {
             let prefix = preferred.split(separator: "-").first.map(String.init) ?? preferred
             let covered = result.contains { $0.lowercased().hasPrefix(prefix.lowercased()) }
             if !covered, let match = supported.first(where: { $0.lowercased().hasPrefix(prefix.lowercased()) }) {
@@ -630,7 +630,7 @@ enum OCRService {
         } else {
             append("zh-TW")
         }
-        if let preferred = Locale.preferredLanguages.first {
+        if let preferred = AppLanguage.systemPreferredLanguages.first {
             let prefix = (preferred.split(separator: "-").first.map(String.init) ?? preferred).lowercased()
             let covered = chosen.contains { $0.minimalIdentifier.lowercased().hasPrefix(prefix) }
             if !covered, let match = supported.first(where: { $0.minimalIdentifier.lowercased().hasPrefix(prefix) }) {

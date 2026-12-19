@@ -10,7 +10,7 @@ enum LanguageTools {
 
     /// The first preferred macOS language, normalized to translation language identifiers
     /// ("zh-Hans", "zh-Hant", "en", "ja", ...).
-    static func recommendedTarget(preferred: [String] = Locale.preferredLanguages) -> String {
+    static func recommendedTarget(preferred: [String] = AppLanguage.systemPreferredLanguages) -> String {
         guard let first = preferred.first else { return "en" }
         return normalized(first)
     }
@@ -51,7 +51,7 @@ enum LanguageTools {
 
     /// Relaxed language detection for user-initiated OCR translation.
     /// Does not reject code, punctuation-heavy text, or short phrases.
-    static func detectLanguage(of text: String, preferred: [String] = Locale.preferredLanguages) -> String {
+    static func detectLanguage(of text: String, preferred: [String] = AppLanguage.systemPreferredLanguages) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "en" }
 
@@ -94,7 +94,7 @@ enum LanguageTools {
     }
 
     /// Chooses a sensible default target language given the detected source language.
-    static func defaultTarget(forSource source: String, preferred: [String] = Locale.preferredLanguages) -> String {
+    static func defaultTarget(forSource source: String, preferred: [String] = AppLanguage.systemPreferredLanguages) -> String {
         let pref = recommendedTarget(preferred: preferred)
         if sameLanguage(source, pref) {
             return sameLanguage(pref, "en") ? "zh-Hans" : "en"
