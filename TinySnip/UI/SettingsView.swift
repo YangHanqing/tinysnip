@@ -164,6 +164,10 @@ struct SettingsView: View {
             Divider()
 
             HStack {
+                if navigation.page == .general {
+                    Button("退出 TinySnip") { NSApp.terminate(nil) }
+                        .controlSize(.small)
+                }
                 Text("版本 \(version)")
                 Spacer()
                 HStack(spacing: 8) {
