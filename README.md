@@ -1,70 +1,65 @@
-# TinySnip 极简截图
+# TinySnip
 
-**简体中文** | [English](README.en.md)
+**English** · [简体中文](README.zh-CN.md)
 
-**macOS 原生**轻量菜单栏截图工具，集区域与窗口捕捉、即时标注、打码和本地文字识别于一体。
+**A lightweight menu bar screenshot app for macOS.** Grab a window or a region, point out what matters, and paste the result without opening an editor. If you need the words from a dialog instead of another PNG, copy the text and translate it in the same app. macOS already takes screenshots and reads text in images; TinySnip is for when you want to go from a selection to a marked-up image or usable text in one place.
 
-按下全局快捷键即可框选区域或自动吸附窗口，就地画箭头、矩形/椭圆、自由画笔、添加中文与英文文字，或使用马赛克与毛玻璃；完成后按 `Enter` 复制图片、点击按钮复制 OCR 文字，或保存为 PNG。
+[Download for Mac](https://github.com/YangHanqing/tinysnip/releases/latest) · [Project website](https://yanghanqing.github.io/tinysnip/)
 
-## 功能一览
+![TinySnip screenshot selection and annotation toolbar](docs/img/capture.png)
 
-- **区域与窗口捕捉**：全局快捷键或菜单栏启动；悬停自动高亮可捕捉窗口并单击选中，拖动随时进入自由框选，选区可移动及八方向调整大小；支持「截取当前屏幕」（以触发时鼠标所在显示器为准）。
-- **多屏与混屏缩放**：每块屏幕独立截图，在 Retina 与混屏缩放环境下保留对应显示器的原生像素清晰度。
-- **就地标注**：箭头、形状（矩形 / 椭圆，按住 `Shift` 绘制正方 / 正圆）、自由画笔、文字（完整支持简体中文输入法选词与再次编辑）；支持点选移动、删除及 `⌘Z` 撤销标注修改。
-- **打码**：默认使用马赛克，也可选择毛玻璃。两种样式都支持三级实时预览，TinySnip 会保留你已经选过的样式。
-- **复制与导出**：按 `Enter` 复制图片，或导出 PNG。Apple Vision 在本机识别简体中文、英文与中英混排的文字，并保留行分隔。
-- **编辑与翻译识别结果**：识别后可从提示打开编辑器，按回车或点翻译图标，在原文下方对照系统翻译（macOS 15 起）和 AI 翻译。按 Shift + 回车换行。在「设置 ▸ 翻译」中配置 OpenAI 兼容接口后，每次翻译都会将原文发送至该接口。
-- **界面语言**：支持简体中文、繁体中文和英文，跟随 macOS 的语言偏好。
-- **轻量常驻**：菜单栏应用，支持随系统外观切换浅色 / 深色模式、自定义全局快捷键（冲突时自动提示并可从菜单栏修改）以及登录时启动。
+<a id="功能一览"></a>
 
-## 快捷键
+## Features
 
-| 操作 | 快捷键 |
+- **Capture, mark up, copy.** Drag to select a region or click a highlighted window. Add an arrow, shape, freehand mark, or text. Press Return to copy the image, or save it as a PNG.
+- **Read and translate text in place.** Click the text-scanning icon to recognize and copy text. Open the result to edit it or translate without leaving TinySnip. Apple system translation requires macOS 15 or later. Optional AI translation sends text to your configured OpenAI-compatible endpoint only when you request it.
+- **Cover sensitive details.** Mosaic and Frosted Glass replace covered pixels with an opaque pattern. For sensitive text, cover the entire field and check the result before sharing.
+
+![TinySnip’s recognized-text editor with example system and AI translations](docs/img/ocr.png)
+
+<a id="下载与安装"></a>
+
+## Download and Install
+
+TinySnip requires **macOS 14 Sonoma or later** and supports Apple silicon and Intel. Download the signed and notarized DMG from [Releases](https://github.com/YangHanqing/tinysnip/releases/latest), open it, and drag TinySnip into Applications.
+
+The first capture requires Screen Recording permission. If macOS asks you to restart the app, enable it under **System Settings → Privacy & Security → Screen Recording**, then reopen TinySnip.
+
+<a id="快捷键"></a>
+
+## Shortcuts
+
+| Action | Shortcut |
 | --- | --- |
-| 截取区域或窗口（可自定义） | `⌃⌘A` |
-| 绘制正方形 / 正圆 | 按住 `Shift` 拖动 |
-| 撤销最近一次标注修改 | `⌘Z` |
-| 删除当前选中标注 | `Delete` |
-| 完成并复制图片 | `Enter` |
-| 取消截图（保留原剪贴板） | `Esc` |
+| Capture a region or window (customizable) | `⌃⌘A` |
+| Undo an annotation | `⌘Z` |
+| Remove the selected annotation | `Delete` |
+| Copy the image | `Return` |
+| Cancel | `Esc` |
 
-> 编辑文字或中文输入法选词时，键盘事件优先交给文字输入；按 `Esc` 或 `⌘Enter` 结束文字编辑后，即可继续使用全局确认或取消快捷键。
+Hold Shift while drawing for a square or circle. While editing annotation text, press Esc or ⌘Return to finish editing before using the capture shortcuts.
 
-## 分享截图前
+<a id="分享截图前"></a>
 
-- **马赛克（默认）**：用不透明的马赛克色块替换遮盖区域内的原始像素。「小格」「中格」「大格」只改变色块大小。
-- **毛玻璃**：用不透明的纹理保留毛玻璃外观，不模糊原图。三档只改变外观，不影响遮盖范围或透明度。
+## Before You Share a Screenshot
 
-两种样式的色调只参考导出范围内、所有遮盖之外的少量背景像素。被遮盖的原图像素不会用于生成图案。旧版已导出的图片不会自动更新；如果以前用的是基于原图的模糊或马赛克，请从原图重新遮盖后再分享。基于原图的模糊和普通像素化仍可能暴露文字。[PoPETs 研究](https://petsymposium.org/popets/2016/popets-2016-0047.php)
+Turn off **Cover text only** for names, codes, or account numbers. OCR can miss characters. Cover the full field, leave a little extra room, and check the finished image before sharing.
 
-遮盖姓名、账号或验证码时，关闭「仅遮盖文字」，用任一种样式框住整个字段，并留一点余量。OCR 可能漏字；只遮住字形，其他人仍可能从文字长度、位置或上下文推断内容。分享前放大检查复制或导出的成品图片，只分享成品，不要发原图。
+<a id="隐私与联网"></a>
 
-## 下载与安装
+## Privacy and Network
 
-在 [Releases](https://github.com/YangHanqing/tinysnip/releases/latest) 页面下载最新版本的 DMG，打开后将 **TinySnip** 拖入“应用程序”文件夹即可使用。
+Capture, markup, redaction, and OCR run on your Mac. Apple system translation may download language packs. AI translation uses your configured endpoint; its API key is stored in Keychain. Automatic GitHub update checks can be turned off in **Settings → Updates**.
 
-- **系统要求**：macOS 14.0 Sonoma 或更高版本，Universal 应用同时支持 Apple 芯片（M 系列）和 Intel Mac。
-- **权限说明**：首次截图时会请求“屏幕录制”权限。如系统提示需要重新打开应用，可在 `系统设置 ▸ 隐私与安全性 ▸ 屏幕录制` 开启后重启 TinySnip。
-- **签名与公证**：发布版使用 Developer ID 签名并经过 Apple 公证，可直接打开。
+<a id="从源码构建"></a>
 
-## 隐私与联网
+## Building from Source
 
-TinySnip 不收集任何数据。所有截图捕捉、标注、打码与 OCR 文字识别均在本机完成，图片和识别文字仅在您点击复制或保存时写入剪贴板或指定文件。
+Install Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Run `xcodegen generate`, open `TinySnip.xcodeproj`, and run the **TinySnip** scheme.
 
-系统翻译在本机运行，macOS 可能会下载语言包。使用 AI 翻译时，所选文字会发送到你配置的接口，API Key 存在 macOS 钥匙串中。测试连接只发送示例文字。
+<a id="许可证"></a>
 
-可选的自动检查更新每 30 天向 GitHub 查询一次最新版本，不发送设备标识或使用数据。可在「设置 ▸ 更新」中关闭。
+## License
 
-## 从源码构建
-
-安装 Xcode 27（或支持 macOS 14 SDK 的 Xcode）及 [XcodeGen](https://github.com/yonaskolb/XcodeGen)，在仓库根目录运行：
-
-```sh
-xcodegen generate
-```
-
-随后打开生成的 `TinySnip.xcodeproj`，运行 **TinySnip** scheme 即可。
-
-## 许可证
-
-GNU 通用公共许可证第 3 版（GPL v3），详见 [LICENSE](LICENSE)。
+[GNU GPL v3](LICENSE).

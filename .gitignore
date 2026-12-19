@@ -7,7 +7,20 @@ xcuserdata/
 .swiftpm/
 .DS_Store
 
-/docs/
+# Allow only the public Pages entry point and reviewed presentation assets.
+/docs/*
+!/docs/.nojekyll
+!/docs/index.html
+!/docs/assets/
+/docs/assets/*
+!/docs/assets/app-icon.png
+!/docs/assets/preferences.js
+!/docs/assets/style.css
+!/docs/img/
+/docs/img/*
+!/docs/img/capture.png
+!/docs/img/ocr.png
+!/docs/img/ocr.zh-CN.png
 /design/
 AGENTS.md
 AGENTS.local.md
