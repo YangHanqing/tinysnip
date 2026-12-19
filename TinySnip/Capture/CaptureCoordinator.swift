@@ -1,6 +1,20 @@
 import AppKit
 import SwiftUI
 
+enum CaptureOverlayRecovery: Equatable {
+    case retake
+    case keepEditor(dropping: Set<CGDirectDisplayID>)
+
+    static func evaluate(
+        captured: [CaptureDisplay], editingID: CGDirectDisplayID?, current: [CaptureDisplay]
+    ) -> Self {
+        guard let editingID,
+              let editing = captured.first(where: { $0.id == editingID }),
+              current.contains(editing) else { return .retake }
+        return .keepEditor(dropping: Set(captured.filter { !current.contains($0) }.map(\.id)))
+    }
+}
+
 @MainActor
 final class CaptureCoordinator {
     static let shared = CaptureCoordinator()
@@ -16,11 +30,54 @@ final class CaptureCoordinator {
     private let captureStartup = CaptureStartup<DisplayCaptureResult>()
     private var isShowingCaptureAlert = false
     private var isShowingSavePanel = false
+    private weak var currentSavePanel: NSSavePanel?
     private(set) var isCapturing = false
     private var activeOCRTask: Task<Void, Never>?
     private var ocrProgressHintTask: Task<Void, Never>?
     private var activeOCRToken: UUID?
     private var activeOCRStage: OCRStage = .recognizing
+
+    private init() {
+        // The coordinator is a singleton; these observers intentionally live for
+        // the app's lifetime. Delivery on the main queue also covers AppKit modals.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reconcilePresentedDisplays() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reconcilePresentedDisplays() }
+        }
+    }
+
+    private func reconcilePresentedDisplays() {
+        guard !activeSessions.isEmpty else { return }
+        let captured = activeSessions.map {
+            CaptureDisplay(id: $0.snapshot.displayID, frame: $0.snapshot.screenFrame, scale: $0.snapshot.backingScaleFactor)
+        }
+        let editingID = activeSessions.first(where: { $0.state.phase == .editing })?.snapshot.displayID
+        let current = ScreenCapturer.system.layout().displays
+        switch CaptureOverlayRecovery.evaluate(captured: captured, editingID: editingID, current: current) {
+        case .retake:
+            cancelAll()
+            if let panel = currentSavePanel, NSApp.modalWindow === panel {
+                NSApp.abortModal()
+                panel.orderOut(nil)
+            }
+            ToastHUD.showCaptureNotice(
+                ScreenCaptureError.displayLayoutChanged.localizedDescription,
+                on: NSScreen.main ?? NSScreen.screens.first
+            )
+        case .keepEditor(let dropping):
+            for entry in activeSessions where dropping.contains(entry.snapshot.displayID) {
+                entry.window.orderOut(nil)
+                entry.window.close()
+            }
+            activeSessions.removeAll { dropping.contains($0.snapshot.displayID) }
+        }
+    }
 
     func startInteractiveCapture() {
         startCapture(currentScreen: false)
@@ -239,6 +296,8 @@ final class CaptureCoordinator {
     }
 
     private func allowImageDelivery(_ entry: ActiveDisplaySession) -> Bool {
+        reconcilePresentedDisplays()
+        guard self.entry(for: entry.snapshot.displayID)?.window === entry.window else { return false }
         guard entry.state.imageDeliveryBlockedByRedaction else { return true }
         entry.canvas.refreshToolbarLayout()
         return false
@@ -300,9 +359,18 @@ final class CaptureCoordinator {
 
         NSApp.activate(ignoringOtherApps: true)
         isShowingSavePanel = true
-        defer { isShowingSavePanel = false }
+        currentSavePanel = panel
+        defer {
+            currentSavePanel = nil
+            isShowingSavePanel = false
+        }
         let response = panel.runModal()
 
+        // A display notification can end this session inside runModal. Also
+        // check geometry now in case the modal run loop deferred delivery.
+        guard self.entry(for: displayID)?.window === entry.window else { return }
+        reconcilePresentedDisplays()
+        guard self.entry(for: displayID)?.window === entry.window else { return }
         guard response == .OK, let destination = panel.url else {
             // Cancelled: stay in editing mode with selection and annotations preserved.
             for item in activeSessions {

@@ -352,3 +352,29 @@ private final class WaitingCapture {
         waiting?.resume(returning: value)
     }
 }
+
+
+final class CaptureOverlayRecoveryTests: XCTestCase {
+    private func display(_ id: UInt32, x: CGFloat = 0, scale: CGFloat = 2) -> CaptureDisplay {
+        CaptureDisplay(id: id, frame: CGRect(x: x, y: 0, width: 1200, height: 800), scale: scale)
+    }
+
+    func testUncommittedSelectionNeedsFreshPixelsAfterWake() {
+        let screens = [display(1)]
+        XCTAssertEqual(CaptureOverlayRecovery.evaluate(captured: screens, editingID: nil, current: screens), .retake)
+    }
+
+    func testRetainsEditorWhileDroppingOnlyStaleSibling() {
+        let active = display(1), sibling = display(2, x: 1200)
+        XCTAssertEqual(CaptureOverlayRecovery.evaluate(
+            captured: [active, sibling], editingID: 1, current: [active, display(2, x: -1200)]
+        ), .keepEditor(dropping: [2]))
+    }
+
+    func testMissingMovedOrRescaledEditorCannotExportStaleSnapshot() {
+        let active = display(1), sibling = display(2, x: 1200)
+        for screens in [[sibling], [display(1, x: -1200), sibling], [display(1, scale: 1), sibling]] {
+            XCTAssertEqual(CaptureOverlayRecovery.evaluate(captured: [active, sibling], editingID: 1, current: screens), .retake)
+        }
+    }
+}
