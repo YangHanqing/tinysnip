@@ -18,6 +18,14 @@
 
 ![TinySnip’s recognized-text editor with example system and AI translations](docs/img/ocr.png)
 
+## In development: 0.2.0
+
+- Choose **Settings → General → Interface Language**, then reopen TinySnip. The interface supports English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German, French, and Spanish, or can follow macOS. This choice doesn’t change your OCR and translation languages.
+- AI translation shows the model used and the time taken for that request.
+- TinySnip’s own content windows, including the text and translation results, can be captured. Its capture overlay and floating hints stay out of screenshots.
+
+Download the current published version from [Releases](https://github.com/YangHanqing/tinysnip/releases/latest).
+
 <a id="下载与安装"></a>
 
 ## Download and Install
