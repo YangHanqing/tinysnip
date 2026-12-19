@@ -206,6 +206,12 @@ struct OCRResultView: View {
                         }
                         Button("重试", action: retry)
                     }
+                } else if isAI && viewModel.aiTiming.wasCancelled {
+                    VStack(spacing: 8) {
+                        Text("翻译已取消")
+                        Button("重试", action: retry)
+                            .disabled(!viewModel.hasSourceText)
+                    }
                 } else {
                     Button("翻译", action: retry)
                         .disabled(!viewModel.hasSourceText)

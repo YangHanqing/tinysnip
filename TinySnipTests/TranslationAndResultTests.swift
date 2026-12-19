@@ -40,6 +40,28 @@ final class TranslationAndResultTests: XCTestCase {
         }
     }
 
+    func testCancellationRetainsOnlyThisRequestTiming() {
+        let now = ContinuousClock.now
+        var timing = AITranslationTiming()
+        let sent = UUID()
+        timing.begin(sent)
+        timing.start(sent, model: "actual-model", at: now)
+        timing.finish(sent, at: now.advanced(by: .milliseconds(3200)), cancelled: true)
+        XCTAssertTrue(timing.wasCancelled)
+        XCTAssertEqual(timing.model, "actual-model")
+        XCTAssertEqual(timing.duration, .milliseconds(3200))
+
+        let beforeSend = UUID()
+        timing.begin(beforeSend)
+        XCTAssertFalse(timing.wasCancelled)
+        timing.finish(sent, at: now, cancelled: true) // Superseded.
+        XCTAssertFalse(timing.wasCancelled)
+        timing.finish(beforeSend, at: now, cancelled: true)
+        XCTAssertTrue(timing.wasCancelled)
+        XCTAssertNil(timing.model)
+        XCTAssertNil(timing.duration)
+    }
+
     func testAIRequestTimingRejectsStaleCallbacksAndFormatsMonotonicDuration() {
         var timing = AITranslationTiming()
         let first = UUID(), second = UUID()

@@ -12,6 +12,7 @@ struct AITranslationTiming {
     private(set) var model: String?
     private var began: ContinuousClock.Instant?
     private(set) var duration: Duration?
+    private(set) var wasCancelled = false
 
     mutating func begin(_ id: UUID) {
         self = Self()
@@ -24,9 +25,10 @@ struct AITranslationTiming {
         began = instant
     }
 
-    mutating func finish(_ id: UUID, at instant: ContinuousClock.Instant = .now) {
+    mutating func finish(_ id: UUID, at instant: ContinuousClock.Instant = .now, cancelled: Bool = false) {
         guard attemptID == id else { return }
         duration = began.map { $0.duration(to: instant) }
+        wasCancelled = cancelled
         attemptID = nil
     }
 
@@ -324,7 +326,7 @@ final class OCRResultViewModel {
         if isAITranslating {
             aiTranslatedText = ""
         }
-        if let id = aiTiming.attemptID { aiTiming.finish(id) }
+        if let id = aiTiming.attemptID { aiTiming.finish(id, cancelled: true) }
         aiTask?.cancel()
         aiTask = nil
         isAITranslating = false
