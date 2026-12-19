@@ -191,14 +191,20 @@ private final class SystemScreenCaptureAdapter {
             windows: { target, layout in
                 let primary = layout.displays.first { $0.frame.origin == .zero } ?? layout.displays.first
                 return WindowInspector.windowsOnScreen(
-                    screenFrame: target.frame, primaryDisplayHeight: primary?.frame.height ?? 0
+                    screenFrame: target.frame, primaryDisplayHeight: primary?.frame.height ?? 0,
+                    policy: .current()
                 )
             },
             imageSource: {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                let ownPID = ProcessInfo.processInfo.processIdentifier
-                let ownApps = content.applications.filter { $0.processID == ownPID }
-                let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
+                let policy = OwnWindowCapturePolicy.current()
+                let ownApps = content.applications.filter { $0.processID == policy.processID }
+                let ownSettingsWindows = content.windows.filter {
+                    policy.includesSettingsWindow($0.windowID, ownerPID: $0.owningApplication?.processID)
+                }
+                let excludedOwnWindows = content.windows.filter {
+                    policy.excludesOwnTransient($0.windowID, ownerPID: $0.owningApplication?.processID)
+                }
                 let displays = content.displays
                 return CaptureImageSource(
                     displayIDs: Set(displays.map(\.displayID)),
@@ -207,8 +213,8 @@ private final class SystemScreenCaptureAdapter {
                             throw ScreenCaptureError.displayNotFound
                         }
                         let filter = ownApps.isEmpty
-                            ? SCContentFilter(display: display, excludingWindows: ownWindows)
-                            : SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+                            ? SCContentFilter(display: display, excludingWindows: excludedOwnWindows)
+                            : SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: ownSettingsWindows)
                         let config = SCStreamConfiguration()
                         config.width = max(1, Int((target.frame.width * target.scale).rounded()))
                         config.height = max(1, Int((target.frame.height * target.scale).rounded()))

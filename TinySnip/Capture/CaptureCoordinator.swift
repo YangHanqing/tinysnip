@@ -594,10 +594,7 @@ final class CaptureCoordinator {
                         rect: $0
                     ))
                 }
-                state.commitAnnotations(newAnnotations)
-                // OCR cannot know which text it missed. Require visual review even
-                // when all observed lines were mapped or were already covered.
-                state.requestTextRedactionReview()
+                state.completeTextRedaction(with: newAnnotations)
                 currentEntry.canvas.needsDisplay = true
             } else {
                 state.markTextRedactionUnresolved(String(localized: "部分文字无法可靠遮盖；可重试或整块遮盖。"))

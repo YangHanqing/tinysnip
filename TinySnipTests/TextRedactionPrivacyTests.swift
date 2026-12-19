@@ -14,7 +14,7 @@ final class TextRedactionPrivacyTests: XCTestCase {
         XCTAssertTrue(session.beginTextRedaction(in: originalRegion))
         XCTAssertTrue(session.imageDeliveryBlockedByRedaction)
         XCTAssertTrue(session.visibleStatusBanner?.canCancelOCR == true)
-        XCTAssertFalse(session.resolveTextRedaction(.approveTextRedaction))
+        XCTAssertFalse(session.resolveTextRedaction(.coverTextRedactionRegion))
 
         session.textRedactMarquee = nil
         session.markTextRedactionUnresolved("synthetic recognition failure")
@@ -22,23 +22,30 @@ final class TextRedactionPrivacyTests: XCTestCase {
         XCTAssertTrue(session.imageDeliveryBlockedByRedaction)
         XCTAssertEqual(session.visibleStatusBanner?.retryAction, .redactText)
         XCTAssertFalse(session.beginTextRedaction(in: originalRegion.offsetBy(dx: 1, dy: 0)))
-        XCTAssertFalse(session.resolveTextRedaction(.approveTextRedaction))
         XCTAssertTrue(session.resolveTextRedaction(.discardTextRedaction))
         XCTAssertFalse(session.imageDeliveryBlockedByRedaction)
     }
 
-    func testRetryAndSuccessfulOCRRequireReviewBeforeOutput() {
+    func testRetryAndSuccessfulOCRAllowOutputWithoutReview() {
         let session = CaptureSessionState()
         XCTAssertTrue(session.beginTextRedaction(in: originalRegion))
         session.markTextRedactionUnresolved("synthetic cancellation")
         XCTAssertTrue(session.beginTextRedaction(in: originalRegion))
-        session.commitAnnotation(Annotation(kind: .redact(style: .mosaic, rect: originalRegion.insetBy(dx: 4, dy: 4))))
-        session.requestTextRedactionReview()
-        XCTAssertTrue(session.imageDeliveryBlockedByRedaction)
-        XCTAssertEqual(session.visibleStatusBanner?.additionalActions, [.approveTextRedaction, .coverTextRedactionRegion])
-        XCTAssertTrue(session.resolveTextRedaction(.approveTextRedaction))
+        session.completeTextRedaction(with: [
+            Annotation(kind: .redact(style: .mosaic, rect: originalRegion.insetBy(dx: 4, dy: 4)))
+        ])
         XCTAssertFalse(session.imageDeliveryBlockedByRedaction)
+        XCTAssertNil(session.visibleStatusBanner)
         XCTAssertEqual(session.annotations.count, 1)
+
+        // A stale success cannot clear a later unresolved request.
+        XCTAssertTrue(session.beginTextRedaction(in: originalRegion))
+        session.markTextRedactionUnresolved("synthetic failure")
+        session.completeTextRedaction(with: [])
+        XCTAssertTrue(session.imageDeliveryBlockedByRedaction)
+        XCTAssertTrue(session.beginTextRedaction(in: originalRegion))
+        session.completeTextRedaction(with: []) // Existing annotations already cover the recognized lines.
+        XCTAssertFalse(session.imageDeliveryBlockedByRedaction)
     }
 
     func testSolidFallbackUsesTheWholeOriginalRegionAfterSelectionChanges() {

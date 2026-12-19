@@ -11,7 +11,6 @@ enum StatusRetryAction: Equatable, Sendable {
     case redactText
     case copyImage
     case savePNG
-    case approveTextRedaction
     case coverTextRedactionRegion
     case discardTextRedaction
 }
@@ -45,7 +44,6 @@ struct TextRedactionRequest: Equatable, Sendable {
     enum Stage: Equatable, Sendable {
         case recognizing
         case unresolved(String)
-        case needsReview
     }
 
     let region: CGRect
@@ -126,9 +124,6 @@ final class CaptureSessionState {
         case .unresolved(let message):
             return StatusBanner(message: message, isError: true, retryAction: .redactText,
                                 additionalActions: [.coverTextRedactionRegion, .discardTextRedaction])
-        case .needsReview:
-            return StatusBanner(message: String(localized: "请检查是否有漏识别的文字，再复制或保存。"), isError: false,
-                                additionalActions: [.approveTextRedaction, .coverTextRedactionRegion])
         }
     }
 
@@ -148,20 +143,24 @@ final class CaptureSessionState {
         statusMessage = nil
     }
 
-    func requestTextRedactionReview() {
+    /// A successfully mapped OCR result can be delivered without a second confirmation.
+    /// An empty batch is valid when existing covers already contain every recognized line.
+    func completeTextRedaction(with annotations: [Annotation]) {
         guard textRedactionRequest?.stage == .recognizing else { return }
-        textRedactionRequest?.stage = .needsReview
+        commitAnnotations(annotations)
+        textRedactionRequest = nil
+        textRedactMarquee = nil
         statusMessage = nil
     }
 
-    /// Only an explicit review, a solid cover, or explicit discard unlocks delivery.
+    /// Failed OCR still needs an explicit full cover or discard.
     @discardableResult
     func resolveTextRedaction(_ action: StatusRetryAction) -> Bool {
         guard let request = textRedactionRequest else { return false }
         switch (request.stage, action) {
-        case (.needsReview, .approveTextRedaction), (.unresolved(_), .discardTextRedaction):
+        case (.unresolved(_), .discardTextRedaction):
             break
-        case (.needsReview, .coverTextRedactionRegion), (.unresolved(_), .coverTextRedactionRegion):
+        case (.unresolved(_), .coverTextRedactionRegion):
             commitAnnotation(Annotation(kind: .redact(style: .solidCover, rect: request.region)))
         default:
             return false

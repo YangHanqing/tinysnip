@@ -147,7 +147,7 @@ final class OverlayCanvasView: NSView {
                 case .discardTextRedaction:
                     guard self.isConfirmingRedactionDiscard else { return }
                     fallthrough
-                case .approveTextRedaction, .coverTextRedactionRegion:
+                case .coverTextRedactionRegion:
                     if self.session.resolveTextRedaction(retry) {
                         self.needsDisplay = true
                         self.refreshToolbarLayout()
@@ -316,7 +316,10 @@ final class OverlayCanvasView: NSView {
                 items,
                 in: context,
                 displaySize: snapshot.displaySize,
-                imagePixelSize: snapshot.pixelSize
+                baseImage: snapshot.cgImage,
+                visiblePixels: DisplayGeometry.localRectToPixelRect(
+                    session.selectionRect, displaySize: snapshot.displaySize, imagePixelSize: snapshot.pixelSize
+                )
             )
 
             // Selected annotation, plus every box from the redact operation the level picker edits.

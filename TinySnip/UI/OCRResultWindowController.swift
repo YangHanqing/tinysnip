@@ -9,6 +9,22 @@ enum OCRResultMode {
 @MainActor
 @Observable
 final class OCRResultViewModel {
+    @ObservationIgnored private let settings: AppSettings
+
+    init(settings: AppSettings? = nil) { self.settings = settings ?? .shared }
+
+    var aiTranslationEnabled: Bool { settings.aiTranslationEnabled }
+    var canTranslate: Bool { Self.supportsSystemTranslation || aiTranslationEnabled }
+    var sendsTextToAI: Bool { aiTranslationEnabled && settings.hasAIEndpointAndModel }
+
+    func translationAvailabilityChanged() {
+        guard !aiTranslationEnabled else { return }
+        cancelAITranslation()
+        aiTranslatedText = ""
+        aiErrorMessage = nil
+        showAIConfigPrompt = false
+    }
+
     private(set) var showsTranslations = false
     private(set) var sessionID = UUID()
     var sourceText = "" {
@@ -117,7 +133,7 @@ final class OCRResultViewModel {
     }
 
     func translate() {
-        guard hasSourceText, !isTranslating else { return }
+        guard hasSourceText, canTranslate, !isTranslating else { return }
         clipboardError = nil
         if !showsTranslations {
             showsTranslations = true
@@ -173,7 +189,7 @@ final class OCRResultViewModel {
     }
 
     func triggerAITranslation() {
-        guard !isAITranslating else { return }
+        guard aiTranslationEnabled, !isAITranslating else { return }
 
         clipboardError = nil
         showAIConfigPrompt = false
@@ -186,7 +202,6 @@ final class OCRResultViewModel {
         }
 
         hasRequestedTranslation = true
-        let settings = AppSettings.shared
         guard settings.hasAIEndpointAndModel else {
             showAIConfigPrompt = true
             return
@@ -207,10 +222,18 @@ final class OCRResultViewModel {
         aiTranslatedText = ""
 
         aiTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
+            guard self.aiTranslationEnabled else {
+                self.translationAvailabilityChanged()
+                return
+            }
             do {
                 let apiKey = try await TranslationKeychain.readInBackground(endpoint: keychainAccount)
                 try Task.checkCancellation()
+                guard self.aiTranslationEnabled else {
+                    self.translationAvailabilityChanged()
+                    return
+                }
 
                 if !isLocalhost, apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     self.isAITranslating = false
@@ -225,10 +248,14 @@ final class OCRResultViewModel {
                     config: config,
                     apiKey: apiKey
                 ) { [weak self] partial in
-                    guard !Task.isCancelled, let self, self.isAITranslating else { return }
+                    guard !Task.isCancelled, let self, self.isAITranslating, self.aiTranslationEnabled else { return }
                     self.aiTranslatedText = partial
                 }
                 guard !Task.isCancelled else { return }
+                guard self.aiTranslationEnabled else {
+                    self.translationAvailabilityChanged()
+                    return
+                }
                 self.aiTranslatedText = finalText
                 self.isAITranslating = false
                 self.aiErrorMessage = nil

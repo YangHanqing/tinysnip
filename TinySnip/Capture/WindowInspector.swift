@@ -9,21 +9,54 @@ struct CapturableWindow: Sendable, Equatable {
     let title: String
 }
 
+struct OwnWindowCapturePolicy {
+    let processID: pid_t
+    let settingsWindowIDs: Set<CGWindowID>
+
+    @MainActor
+    static func current() -> Self {
+        let ids = NSApp?.windows.compactMap { window -> CGWindowID? in
+            guard window is SettingsWindow, window.isVisible, !window.isMiniaturized,
+                  window.level == .normal else { return nil }
+            return CGWindowID(exactly: window.windowNumber)
+        } ?? []
+        return Self(processID: ProcessInfo.processInfo.processIdentifier, settingsWindowIDs: Set(ids))
+    }
+
+    func includesSettingsWindow(_ windowID: CGWindowID, ownerPID: pid_t?) -> Bool {
+        ownerPID == processID && settingsWindowIDs.contains(windowID)
+    }
+
+    func excludesOwnTransient(_ windowID: CGWindowID, ownerPID: pid_t?) -> Bool {
+        ownerPID == processID && !includesSettingsWindow(windowID, ownerPID: ownerPID)
+    }
+}
+
 enum WindowInspector {
     /// Returns visible standard windows intersecting `screenFrame`, ordered front-to-back.
     static func windowsOnScreen(
         screenFrame: CGRect,
         primaryDisplayHeight: CGFloat,
-        excludingPID: pid_t = ProcessInfo.processInfo.processIdentifier
+        policy: OwnWindowCapturePolicy
     ) -> [CapturableWindow] {
         guard let rawList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return []
         }
 
+        return capturableWindows(
+            from: rawList, screenFrame: screenFrame, primaryDisplayHeight: primaryDisplayHeight, policy: policy
+        )
+    }
+
+    static func capturableWindows(
+        from rawList: [[String: Any]], screenFrame: CGRect, primaryDisplayHeight: CGFloat,
+        policy: OwnWindowCapturePolicy
+    ) -> [CapturableWindow] {
         var result: [CapturableWindow] = []
         for entry in rawList {
-            guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t, pid != excludingPID,
+            guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
                   let windowID = entry[kCGWindowNumber as String] as? CGWindowID,
+                  !policy.excludesOwnTransient(windowID, ownerPID: pid),
                   let layer = entry[kCGWindowLayer as String] as? Int, layer == 0,
                   let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
                   let cgBounds = CGRect(dictionaryRepresentation: boundsDict) else {

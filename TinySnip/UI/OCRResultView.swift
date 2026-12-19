@@ -26,13 +26,22 @@ struct OCRResultView: View {
                     text: $viewModel.sourceText,
                     isEditable: true,
                     sessionID: viewModel.sessionID,
-                    onReturn: viewModel.translate,
+                    onReturn: sourceReturnHandler,
                     onCommandReturn: copySource,
                     onEscape: OCRResultWindowController.shared.dismiss
                 )
                 .frame(maxHeight: .infinity)
                 Divider()
-                translationControls
+                if viewModel.canTranslate {
+                    translationControls
+                } else {
+                    Text("系统翻译需要 macOS 15 或更高版本。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                }
             }
             .pane()
 
@@ -40,7 +49,9 @@ struct OCRResultView: View {
                 if OCRResultViewModel.supportsSystemTranslation {
                     result(isAI: false)
                 }
-                result(isAI: true)
+                if viewModel.aiTranslationEnabled {
+                    result(isAI: true)
+                }
             }
             if let error = viewModel.clipboardError {
                 Label(error, systemImage: "exclamationmark.triangle")
@@ -50,7 +61,13 @@ struct OCRResultView: View {
         .padding(14)
         .background(Color(nsColor: .windowBackgroundColor))
         .background(systemTranslationHost)
+        .onChange(of: viewModel.aiTranslationEnabled) { viewModel.translationAvailabilityChanged() }
         .preferredColorScheme(AppSettings.shared.appearance.colorScheme)
+    }
+
+    private var sourceReturnHandler: (() -> Void)? {
+        guard viewModel.canTranslate else { return nil }
+        return { viewModel.translate() }
     }
 
     private var translationControls: some View {
@@ -84,13 +101,14 @@ struct OCRResultView: View {
                 .accessibilityLabel("翻译")
             }
             .buttonStyle(.borderedProminent)
-            .help(AppSettings.shared.hasAIEndpointAndModel
+            .help(viewModel.sendsTextToAI
                   ? "回车翻译并将原文发送到配置的 AI 接口，Shift + 回车换行"
                   : "回车翻译，Shift + 回车换行")
-            .disabled(!viewModel.hasSourceText || viewModel.isTranslating)
+            .disabled(!viewModel.hasSourceText || !viewModel.canTranslate || viewModel.isTranslating)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+
     }
 
     private func languagePicker(_ label: LocalizedStringKey, selection: Binding<String>) -> some View {
@@ -224,7 +242,7 @@ private struct MacTextView: NSViewRepresentable {
     @Binding var text: String
     let isEditable: Bool
     var sessionID: UUID?
-    let onReturn: () -> Void
+    let onReturn: (() -> Void)?
     let onCommandReturn: () -> Void
     let onEscape: () -> Void
 
@@ -340,8 +358,8 @@ final class ResultNSTextView: NSTextView {
                 onCommandReturn?()
                 return
             }
-            if modifiers.isEmpty {
-                if !event.isARepeat { onReturn?() }
+            if modifiers.isEmpty, let onReturn {
+                if !event.isARepeat { onReturn() }
                 return
             }
             if modifiers == .shift && isEditable {

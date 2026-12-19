@@ -23,6 +23,9 @@ struct OverlayToolbarView: View {
 
     private let accent = Color(nsColor: NSColor(srgbRed: 0.06, green: 0.72, blue: 0.48, alpha: 1))
 
+    private static let copyTextSymbol = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil) != nil
+        ? "text.viewfinder" : "doc.text.viewfinder"
+
     var body: some View {
         switch part {
         case .main:
@@ -116,7 +119,7 @@ struct OverlayToolbarView: View {
             .accessibilityLabel("文字")
             toolButton(
                 systemImage: session.selectedRedactStyle.systemImage,
-                help: "隐私遮盖或毛玻璃遮盖",
+                help: "马赛克或毛玻璃",
                 isActive: session.activeTool == .redact
             ) {
                 session.selectTool(.redact)
@@ -142,7 +145,7 @@ struct OverlayToolbarView: View {
             barDivider
 
             actionIconButton(
-                systemImage: "doc.text.viewfinder",
+                systemImage: Self.copyTextSymbol,
                 help: "识别选区文字并复制纯文本",
                 isLoading: session.isRunningOCR,
                 action: onCopyText
@@ -302,12 +305,6 @@ struct OverlayToolbarView: View {
     @ViewBuilder
     private func statusActionButton(_ action: StatusRetryAction) -> some View {
         switch action {
-        case .approveTextRedaction:
-            Button("确认打码") { onRetryAction(action) }
-                .buttonStyle(.borderedProminent)
-                .tint(accent)
-                .controlSize(.small)
-                .fixedSize()
         case .coverTextRedactionRegion:
             Button("整块遮盖") { onRetryAction(action) }
                 .buttonStyle(.bordered)
@@ -411,12 +408,12 @@ struct OverlayToolbarView: View {
         .disabled(session.isBusyWithOCR)
         .opacity(session.isBusyWithOCR ? 0.6 : 1)
         .help("只处理框内识别到的文字，可能漏字。敏感内容请遮盖整个区域。")
-        .accessibilityLabel("仅处理文字")
+        .accessibilityLabel("仅遮盖文字")
     }
 
     private func textOnlyCheckbox(isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            Text("仅处理文字")
+            Text("仅遮盖文字")
         }
         .toggleStyle(.checkbox)
         .controlSize(.small)

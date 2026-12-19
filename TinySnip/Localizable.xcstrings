@@ -1,50 +1,178 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    "隐私遮盖": {
+    "启用 AI 翻译": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Privacy Cover"
+            "value": "Enable AI Translation"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "隱私遮蓋"
+            "value": "啟用 AI 翻譯"
           }
         }
       }
     },
-    "毛玻璃遮盖": {
+    "可填服务地址（根地址或 /v1），也可填完整的 Chat Completions 接口。若服务使用自定义路径，请填完整接口。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frosted Glass Cover"
+            "value": "Enter a server base URL (root or /v1), or the full Chat Completions endpoint. For a custom path, enter the full endpoint."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "毛玻璃遮蓋"
+            "value": "可填服務位址（根位址或 /v1），也可填完整的 Chat Completions 端點。若服務使用自訂路徑，請填完整端點。"
           }
         }
       }
     },
-    "隐私遮盖或毛玻璃遮盖": {
+    "系统翻译需要 macOS 15 或更高版本。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Privacy cover or frosted glass cover"
+            "value": "System Translation requires macOS 15 or later."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "隱私遮蓋或毛玻璃遮蓋"
+            "value": "系統翻譯需要 macOS 15 或更新版本。"
+          }
+        }
+      }
+    },
+    "新的 API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New API Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新的 API Key"
+          }
+        }
+      }
+    },
+    "删除 API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove API Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除 API Key"
+          }
+        }
+      }
+    },
+    "保存 API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save API Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存 API Key"
+          }
+        }
+      }
+    },
+    "请先填写有效的接口地址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a valid endpoint first"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先填寫有效的介面網址"
+          }
+        }
+      }
+    },
+    "已保存 API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API key saved"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存 API Key"
+          }
+        }
+      }
+    },
+    "未配置 API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No API key configured"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未設定 API Key"
+          }
+        }
+      }
+    },
+    "未确认（可能已有 API Key）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not checked (a key may already exist)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未確認（可能已有 API Key）"
+          }
+        }
+      }
+    },
+    "马赛克或毛玻璃": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mosaic or frosted glass"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "馬賽克或毛玻璃"
           }
         }
       }
@@ -145,18 +273,18 @@
         }
       }
     },
-    "仅处理文字": {
+    "仅遮盖文字": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recognized text only"
+            "value": "Cover text only"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "僅處理文字"
+            "value": "僅遮蓋文字"
           }
         }
       }
@@ -173,22 +301,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "只處理框內辨識出的文字，可能漏字。敏感內容請遮蓋整個區域。"
-          }
-        }
-      }
-    },
-    "确认打码": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirm redaction"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確認打碼"
           }
         }
       }
@@ -381,22 +493,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在辨識待打碼文字…"
-          }
-        }
-      }
-    },
-    "请检查是否有漏识别的文字，再复制或保存。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check for any text that was missed before copying or saving."
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "請檢查是否有漏辨識的文字，再拷貝或儲存。"
           }
         }
       }
@@ -2470,7 +2566,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frosted Blur"
+            "value": "Frosted Glass"
           }
         },
         "zh-Hant": {

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Carbon.HIToolbox
 import Observation
 
@@ -61,6 +62,32 @@ final class AppSettings {
     var redactTextOnly: Bool {
         didSet { defaults?.set(redactTextOnly, forKey: Keys.redactTextOnly) }
     }
+    /// Best-known state from explicit key operations. No Keychain access is
+    /// needed to render settings, even with a locked or legacy Keychain.
+    enum AIKeyStatus: String { case unknown, saved, removed }
+
+    func aiKeyStatus(for account: String) -> AIKeyStatus {
+        AIKeyStatus(rawValue: aiKeyStatuses[keyStatusID(for: account)] ?? "") ?? .unknown
+    }
+
+    func recordAIKeyStatus(_ status: AIKeyStatus, for account: String) {
+        aiKeyStatuses[keyStatusID(for: account)] = status.rawValue
+    }
+
+    // Only keep a status identifier, not a second plaintext copy of the
+    // endpoint (whose query can itself contain credentials).
+    private func keyStatusID(for account: String) -> String {
+        SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private var aiKeyStatuses: [String: String] {
+        didSet { defaults?.set(aiKeyStatuses, forKey: Keys.aiKeyStatuses) }
+    }
+
+    var aiTranslationEnabled: Bool {
+        didSet { defaults?.set(aiTranslationEnabled, forKey: Keys.aiTranslationEnabled) }
+    }
+
     var aiTranslationEndpoint: String {
         didSet { defaults?.set(aiTranslationEndpoint, forKey: Keys.aiTranslationEndpoint) }
     }
@@ -89,6 +116,7 @@ final class AppSettings {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
+        aiKeyStatuses = defaults?.dictionary(forKey: Keys.aiKeyStatuses) as? [String: String] ?? [:]
         showMenuBarIcon = defaults?.object(forKey: Keys.showMenuBarIcon) as? Bool ?? (defaults != nil)
         appearance = defaults?.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
         checkForUpdates = defaults?.object(forKey: Keys.checkForUpdates) as? Bool ?? (defaults != nil)
@@ -96,6 +124,7 @@ final class AppSettings {
         redactStyle = RedactStyle.preference(savedRawValue: defaults?.string(forKey: Keys.redactStyle))
         redactLevel = defaults?.string(forKey: Keys.redactLevel).flatMap(RedactLevel.init(rawValue:)) ?? .medium
         redactTextOnly = defaults?.object(forKey: Keys.redactTextOnly) as? Bool ?? false
+        aiTranslationEnabled = defaults?.object(forKey: Keys.aiTranslationEnabled) as? Bool ?? true
         aiTranslationEndpoint = defaults?.string(forKey: Keys.aiTranslationEndpoint) ?? ""
         aiTranslationModel = defaults?.string(forKey: Keys.aiTranslationModel) ?? ""
     }
@@ -108,6 +137,8 @@ final class AppSettings {
         static let redactStyle = "redactStyle"
         static let redactLevel = "redactLevel"
         static let redactTextOnly = "redactTextOnly"
+        static let aiKeyStatuses = "aiKeyStatuses"
+        static let aiTranslationEnabled = "aiTranslationEnabled"
         static let aiTranslationEndpoint = "aiTranslationEndpoint"
         static let aiTranslationModel = "aiTranslationModel"
     }

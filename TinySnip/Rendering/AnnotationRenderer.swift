@@ -38,20 +38,25 @@ enum AnnotationRenderer {
         _ annotations: [Annotation],
         in context: CGContext,
         displaySize: CGSize,
-        imagePixelSize: CGSize
+        baseImage: CGImage,
+        visiblePixels: CGRect
     ) {
+        let imagePixelSize = CGSize(width: baseImage.width, height: baseImage.height)
         let grid = PrivacyRedactionGrid(displaySize: displaySize, imagePixelSize: imagePixelSize)
-        let covers = annotations.compactMap { annotation -> (RedactStyle, RedactLevel, CGRect)? in
+        let covers = annotations.compactMap { annotation -> (style: RedactStyle, level: RedactLevel, pixels: CGRect)? in
             guard case let .redact(style, level, rect) = annotation.kind,
                   let pixels = grid.pixelsCovering(rect) else { return nil }
-            let aligned = PrivacyRedactionGrid.wholeDevicePixels(grid.displayRect(forPixels: pixels), in: context)
-            return (style, level, aligned)
+            return (style, level, pixels)
         }
-        // Retain the prior layer precedence: glass, mosaic, then the solid
-        // fallback. None of these layers takes the screenshot as an input.
+        let sampler = PrivacyCoverToneSampler(image: baseImage, visiblePixels: visiblePixels, coveredPixels: covers.map(\.pixels))
+        // Retain the prior layer precedence: glass, mosaic, then solid cover.
+        let drawingBounds = context.boundingBoxOfClipPath
         for layer in [RedactStyle.blur, .mosaic, .solidCover] {
-            for (style, level, destination) in covers where style == layer {
-                PrivacyCoverRenderer.draw(style: style, in: destination, level: level, context: context)
+            for (style, level, pixels) in covers where style == layer {
+                let destination = PrivacyRedactionGrid.wholeDevicePixels(grid.displayRect(forPixels: pixels), in: context)
+                guard drawingBounds.intersects(destination) else { continue }
+                let tone = style == .solidCover ? .neutral : sampler.tone(around: pixels)
+                PrivacyCoverRenderer.draw(style: style, in: destination, level: level, tone: tone, context: context)
             }
         }
 
@@ -119,7 +124,7 @@ enum AnnotationRenderer {
         context.translateBy(x: -originXInDisplay, y: -originYInDisplay)
         drawAnnotations(
             annotations, in: context, displaySize: displaySize,
-            imagePixelSize: imagePixelSize
+            baseImage: baseImage, visiblePixels: pixelRect
         )
         context.restoreGState()
 
