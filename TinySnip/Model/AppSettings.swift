@@ -77,6 +77,10 @@ final class AppSettings {
         didSet { defaults?.set(aiKeyStatuses, forKey: "aiKeyStatuses") }
     }
 
+    var aiTranslationEnabled: Bool {
+        didSet { defaults?.set(aiTranslationEnabled, forKey: Keys.aiTranslationEnabled) }
+    }
+
     var aiTranslationEndpoint: String {
         didSet { defaults?.set(aiTranslationEndpoint, forKey: Keys.aiTranslationEndpoint) }
     }
@@ -113,6 +117,7 @@ final class AppSettings {
         redactStyle = RedactStyle.preference(savedRawValue: defaults?.string(forKey: Keys.redactStyle))
         redactLevel = defaults?.string(forKey: Keys.redactLevel).flatMap(RedactLevel.init(rawValue:)) ?? .medium
         redactTextOnly = defaults?.object(forKey: Keys.redactTextOnly) as? Bool ?? false
+        aiTranslationEnabled = defaults?.object(forKey: Keys.aiTranslationEnabled) as? Bool ?? true
         aiTranslationEndpoint = defaults?.string(forKey: Keys.aiTranslationEndpoint) ?? ""
         aiTranslationModel = defaults?.string(forKey: Keys.aiTranslationModel) ?? ""
     }
@@ -125,6 +130,7 @@ final class AppSettings {
         static let redactStyle = "redactStyle"
         static let redactLevel = "redactLevel"
         static let redactTextOnly = "redactTextOnly"
+        static let aiTranslationEnabled = "aiTranslationEnabled"
         static let aiTranslationEndpoint = "aiTranslationEndpoint"
         static let aiTranslationModel = "aiTranslationModel"
     }

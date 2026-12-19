@@ -264,11 +264,15 @@ struct SettingsView: View {
             }
 
             Section("AI 翻译") {
+                Toggle("启用 AI 翻译", isOn: $settings.aiTranslationEnabled)
                 TextField("接口地址", text: $settings.aiTranslationEndpoint, prompt: Text(verbatim: "https://api.openai.com/v1"))
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.leading)
+                    .lineLimit(1)
+                    .frame(width: 255, alignment: .leading)
                     .focused($focusedField, equals: .endpoint)
                     .onSubmit { focusedField = .model }
+                note("可填服务地址（根地址或 /v1），也可填完整的 Chat Completions 接口。若服务使用自定义路径，请填完整接口。")
                 TextField("模型", text: $settings.aiTranslationModel, prompt: Text(verbatim: "gpt-4o-mini"))
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.leading)

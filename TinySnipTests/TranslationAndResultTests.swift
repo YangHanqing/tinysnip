@@ -6,6 +6,40 @@ import XCTest
 @testable import TinySnip
 
 final class TranslationAndResultTests: XCTestCase {
+    @MainActor
+    func testAITranslationDefaultsOnAndPersistsOff() throws {
+        let suite = "TinySnipTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertTrue(settings.aiTranslationEnabled)
+        settings.aiTranslationEnabled = false
+        XCTAssertFalse(AppSettings(defaults: defaults).aiTranslationEnabled)
+    }
+
+    @MainActor
+    func testDisabledAILeavesSystemTranslationAvailableAndIgnoresDirectRetry() {
+        let settings = AppSettings(defaults: nil)
+        settings.aiTranslationEnabled = false
+        settings.aiTranslationEndpoint = "http://localhost:1/v1"
+        settings.aiTranslationModel = "fixture"
+        let model = OCRResultViewModel(settings: settings)
+        model.sourceText = "Synthetic input"
+        model.sourceLanguage = "en"
+        model.targetLanguage = "en"
+        model.translate()
+        model.triggerAITranslation()
+        XCTAssertFalse(model.isAITranslating)
+        XCTAssertFalse(model.showAIConfigPrompt)
+        XCTAssertFalse(model.sendsTextToAI)
+        XCTAssertTrue(model.aiTranslatedText.isEmpty)
+        if OCRResultViewModel.supportsSystemTranslation {
+            XCTAssertEqual(model.systemTranslatedText, "Synthetic input")
+        } else {
+            XCTAssertFalse(model.canTranslate)
+        }
+    }
+
     override func tearDown() {
         MockURLProtocol.reset()
         super.tearDown()
