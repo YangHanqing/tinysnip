@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" data-lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="A native macOS screenshot tool. Capture, annotate, copy text, and translate without leaving your screenshot.">
+<meta name="color-scheme" content="light dark">
+<title>TinySnip — Screenshot, mark up, move on</title>
+<link rel="icon" href="assets/app-icon.png" type="image/png">
+<link rel="apple-touch-icon" href="assets/app-icon.png">
+<link rel="canonical" href="https://yanghanqing.github.io/tinysnip/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="TinySnip">
+<meta property="og:description" content="A lightweight macOS screenshot tool for markup, text recognition, and translation.">
+<meta property="og:url" content="https://yanghanqing.github.io/tinysnip/">
+<meta property="og:image" content="https://yanghanqing.github.io/tinysnip/img/capture.png">
+<meta property="og:image:width" content="1480">
+<meta property="og:image:height" content="956">
+<meta property="og:image:alt" content="TinySnip annotating an example design document">
+<meta name="twitter:card" content="summary_large_image">
+<script src="assets/preferences.js"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="wrap top">
+<a class="brand" href="./"><img src="assets/app-icon.png" width="32" height="32" alt="">TinySnip</a>
+<div class="prefs" hidden>
+<label><span data-l="en">Language</span><span data-l="zh">语言</span><select id="language" aria-label="Language"><option value="auto">Auto / 自动</option><option value="en">English</option><option value="zh">简体中文</option></select></label>
+<label><span data-l="en">Theme</span><span data-l="zh">外观</span><select id="theme" aria-label="Theme"><option value="auto" data-en="System" data-zh="跟随系统">System</option><option value="light" data-en="Light" data-zh="浅色">Light</option><option value="dark" data-en="Dark" data-zh="深色">Dark</option></select></label>
+</div>
+</header>
+<main class="wrap">
+<section class="hero">
+<div class="hero-copy">
+<p class="eyebrow" data-l="en">A native macOS screenshot tool</p><p class="eyebrow" data-l="zh">macOS 原生截图工具</p>
+<h1 data-l="en">Screenshot, mark up, <em>move on.</em></h1><h1 data-l="zh">截下来，<br>标清楚。</h1>
+<p class="lede" data-l="en">Capture a window or a region. Point out what matters, copy text, or translate it without leaving TinySnip.</p><p class="lede" data-l="zh">截窗口，也能框选区域。直接标出重点、复制图片里的文字或翻译，不用切到另一个 App。</p>
+<div class="hero-actions">
+<a class="primary" href="https://github.com/YangHanqing/tinysnip/releases/download/v0.1.7/TinySnip-0.1.7.dmg"><span data-l="en">Download for Mac</span><span data-l="zh">下载 Mac 版</span><span aria-hidden="true">↓</span></a>
+<a class="secondary" href="https://github.com/YangHanqing/tinysnip"><span data-l="en">View on GitHub</span><span data-l="zh">查看 GitHub</span></a>
+</div>
+<p class="compat" data-l="en">macOS 14+ · Apple silicon and Intel</p><p class="compat" data-l="zh">macOS 14+ · 支持 Apple 芯片和 Intel</p>
+<p class="release-link"><a href="https://github.com/YangHanqing/tinysnip/releases/latest"><span data-l="en">Latest release</span><span data-l="zh">最新版本</span></a><span aria-hidden="true"> · </span><span data-l="en">Direct download: v0.1.7</span><span data-l="zh">直链版本：v0.1.7</span></p>
+</div>
+<figure class="demo">
+
+<a class="shot" href="img/capture.png"><img src="img/capture.png" width="1480" height="956" alt="TinySnip’s selection and toolbar, with an arrow and opaque covers on an example document" data-en="TinySnip’s selection and toolbar, with an arrow and opaque covers on an example document" data-zh="TinySnip 的选区和工具栏，示例文档标有箭头和不透明遮盖"></a>
+<figcaption data-l="en">A screenshot, marked up and ready to copy.</figcaption><figcaption data-l="zh">标好重点，就可以复制。</figcaption>
+</figure>
+</section>
+<section class="workflow">
+<h2 data-l="en">From screen to something you can share.</h2><h2 data-l="zh">从截图到分享，只需三步。</h2>
+<ol class="steps">
+<li><span class="step-no" aria-hidden="true">01</span><h3 data-l="en">Capture</h3><h3 data-l="zh">截取</h3><p data-l="en">Use your shortcut, then click a window or drag to choose a region.</p><p data-l="zh">按下快捷键，点击截取窗口，或拖动框选区域。</p></li>
+<li><span class="step-no" aria-hidden="true">02</span><h3 data-l="en">Mark up</h3><h3 data-l="zh">标注</h3><p data-l="en">Point with arrows, add a note, or cover sensitive details. Then copy the image or save it as PNG.</p><p data-l="zh">画箭头、写说明，或遮盖敏感信息。完成后直接复制图片或保存 PNG。</p></li>
+<li><span class="step-no" aria-hidden="true">03</span><h3 data-l="en">Copy text or translate</h3><h3 data-l="zh">识别文字，接着翻译</h3><p data-l="en">Need the words from a screenshot instead of another PNG? Copy them with on-device OCR, then translate in the same window.</p><p data-l="zh">只想要图片里的几行字？在本机识别后直接复制，也能在同一个窗口接着翻译。</p></li>
+</ol>
+</section>
+<section class="close-up">
+<figure class="demo"><a class="shot" href="img/ocr.png" data-img-zh="img/ocr.zh-CN.png"><img src="img/ocr.png" width="1460" height="1028" loading="lazy" data-img-zh="img/ocr.zh-CN.png" alt="TinySnip’s editable OCR text above example system and AI translations" data-en="TinySnip’s editable OCR text above example system and AI translations" data-zh="TinySnip 的可编辑识别原文，下方为系统和 AI 示意译文"></a><figcaption data-l="en">Recognized text and example translations.</figcaption><figcaption data-l="zh">识别原文和示意译文。</figcaption></figure>
+<div><p class="eyebrow" data-l="en">Text, not just pixels</p><p class="eyebrow" data-l="zh">不止是一张图</p><h2 data-l="en">Get the words out of a screenshot.</h2><h2 data-l="zh">把图片里的字，变成可编辑的文字。</h2><p class="lede" data-l="en">Copy the text as-is or correct it first. macOS 15 and later support Apple’s System Translation. If you choose to use AI translation, the text goes to the service you configured.</p><p class="lede" data-l="zh">可以直接复制，也可以先校对。macOS 15 及以上支持苹果系统翻译；如果主动使用 AI 翻译，待译文字会发送到你配置的服务。</p></div>
+</section>
+</main>
+<footer class="wrap foot"><span data-l="en">TinySnip · Free and open source</span><span data-l="zh">TinySnip · 免费开源</span><a href="https://github.com/YangHanqing/tinysnip/releases"><span data-l="en">All releases</span><span data-l="zh">所有版本</span></a></footer>
+</body>
+</html>
