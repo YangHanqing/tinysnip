@@ -196,6 +196,65 @@ final class CaptureStartupTests: XCTestCase {
         XCTAssertEqual(left, CGRect(x: 0, y: 300, width: 120, height: 140))
     }
 
+    func testOwnSettingsCanSnapAndSurviveDisplayPixelCapture() async throws {
+        let screen = CGRect(x: 0, y: 0, width: 96, height: 96)
+        let display = CaptureDisplay(id: 1, frame: screen, scale: 1)
+        let settingsID: CGWindowID = 10
+        let transientID: CGWindowID = 11
+        let otherID: CGWindowID = 12
+        let ownPID: pid_t = 501
+        let otherPID: pid_t = 502
+        let policy = OwnWindowCapturePolicy(processID: ownPID, settingsWindowIDs: [settingsID])
+        let settingsRect = CGRect(x: 8, y: 8, width: 32, height: 32)
+        let transientRect = settingsRect
+        let otherRect = CGRect(x: 56, y: 48, width: 32, height: 32)
+        let layers = [(transientID, ownPID, transientRect), (settingsID, ownPID, settingsRect), (otherID, otherPID, otherRect)]
+        let rows = layers.map { id, pid, rect in
+            [
+                kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid,
+                kCGWindowLayer as String: 0, kCGWindowBounds as String: rect.dictionaryRepresentation
+            ] as [String: Any]
+        }
+        let adapter = ScreenCaptureAdapter(
+            layout: { CaptureDisplayLayout(generation: 0, displays: [display]) },
+            hasAccess: { true },
+            windows: { _, _ in
+                WindowInspector.capturableWindows(
+                    from: rows, screenFrame: screen, primaryDisplayHeight: screen.height, policy: policy
+                )
+            },
+            imageSource: {
+                // Simulate the ScreenCaptureKit app exclusions/exceptions without accessing the display.
+                let keep = layers.reversed().filter { id, pid, _ in
+                    pid != ownPID || policy.includesSettingsWindow(id, ownerPID: pid)
+                }
+                let context = try XCTUnwrap(CGContext(
+                    data: nil, width: 96, height: 96, bitsPerComponent: 8, bytesPerRow: 96 * 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                for (id, _, rect) in keep {
+                    context.setFillColor(red: id == transientID ? 1 : 0, green: id == settingsID ? 1 : 0,
+                                         blue: id == otherID ? 1 : 0, alpha: 1)
+                    context.fill(CGRect(x: rect.minX, y: screen.height - rect.maxY, width: rect.width, height: rect.height))
+                }
+                let image = try XCTUnwrap(context.makeImage())
+                return CaptureImageSource(displayIDs: [display.id], capture: { _ in image })
+            }
+        )
+        let request = try ScreenCapturer.prepare(point: nil, using: adapter)
+        let result = try await ScreenCapturer.capture(request, using: adapter)
+        let snapshot = try XCTUnwrap(result.snapshots.first)
+        XCTAssertEqual(snapshot.windows.map(\.windowID), [settingsID, otherID])
+        XCTAssertEqual(WindowInspector.window(at: CGPoint(x: 20, y: 20), in: snapshot.windows)?.windowID, settingsID)
+        XCTAssertEqual(WindowInspector.window(at: CGPoint(x: 60, y: 60), in: snapshot.windows)?.windowID, otherID)
+
+        let crop = try XCTUnwrap(snapshot.cgImage.cropping(to: settingsRect.insetBy(dx: 4, dy: 4)))
+        let pixels = try XCTUnwrap(crop.dataProvider?.data) as Data
+        XCTAssertEqual(Array(pixels.prefix(4)), [0, 255, 0, 255], "settings pixels must survive, not the red transient")
+        XCTAssertTrue(policy.excludesOwnTransient(transientID, ownerPID: ownPID))
+        XCTAssertFalse(policy.excludesOwnTransient(otherID, ownerPID: otherPID))
+    }
+
     private func until(_ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(2)
         while !condition() && ContinuousClock.now < deadline {
