@@ -110,6 +110,51 @@ final class CaptureStartupTests: XCTestCase {
         XCTAssertEqual(recovered.missedDisplayCount, 0)
     }
 
+    func testPermissionRevokedAfterTheSystemReturnsAnImageDiscardsTheCapture() async throws {
+        let fake = FakeCapture()
+        let request = try ScreenCapturer.prepare(point: nil, using: fake.adapter)
+        fake.fault = { [unowned fake] id in
+            if id == 2 { fake.permissionGranted = false }
+        }
+        do {
+            _ = try await ScreenCapturer.capture(request, using: fake.adapter)
+            XCTFail("A successful but now unauthorized image must not deliver a batch.")
+        } catch let error as ScreenCaptureError {
+            guard case .permissionDenied = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertEqual(fake.attempts, [1, 2])
+    }
+
+    func testFloatingResultWindowSnapsOnBothSidesOfMixedScaleDisplaySeam() throws {
+        let primary = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let portrait = CGRect(x: 1920, y: 0, width: 900, height: 1440)
+        let floatingBounds = CGRect(x: 1850, y: 30, width: 250, height: 120)
+        let floatingLayer = NSWindow.Level.floating.rawValue
+        func row(id: CGWindowID, layer: Int) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid_t(501),
+             kCGWindowLayer as String: layer, kCGWindowBounds as String: floatingBounds.dictionaryRepresentation]
+        }
+        let policy = OwnWindowCapturePolicy(processID: 501, ordinaryWindowIDs: [70])
+        let rows = [row(id: 71, layer: NSWindow.Level.popUpMenu.rawValue), row(id: 70, layer: floatingLayer)]
+        func pick(_ screen: CGRect, point: CGPoint) -> CapturableWindow? {
+            let windows = WindowInspector.capturableWindows(
+                from: rows, screenFrame: screen, primaryDisplayHeight: primary.height, policy: policy
+            )
+            return WindowInspector.window(at: point, in: windows)
+        }
+        XCTAssertTrue(OwnWindowCapturePolicy.isOrdinary(explicitlyExcluded: false, collectionBehavior: [],
+            styleMask: [.titled], level: .floating, isSheet: false))
+        let mainPart = try XCTUnwrap(pick(primary, point: CGPoint(x: 1890, y: 75)))
+        let portraitPart = try XCTUnwrap(pick(portrait, point: CGPoint(x: 60, y: 420)))
+        XCTAssertEqual(mainPart.windowID, 70)
+        XCTAssertEqual(portraitPart.windowID, 70)
+        XCTAssertEqual(mainPart.frameInDisplay, CGRect(x: 1850, y: 30, width: 70, height: 120))
+        XCTAssertEqual(portraitPart.frameInDisplay, CGRect(x: 0, y: 390, width: 180, height: 120))
+        XCTAssertEqual(DisplayGeometry.localRectToPixelRect(
+            portraitPart.frameInDisplay, displaySize: portrait.size, imagePixelSize: CGSize(width: 1800, height: 2880)
+        ), CGRect(x: 0, y: 780, width: 360, height: 240))
+    }
+
     func testWatchdogUnlocksWhileOldOperationWaitsAndIgnoresItsLateReply() async throws {
         let startup = CaptureStartup<Int>(timeout: .milliseconds(50))
         let old = WaitingCapture()
@@ -196,63 +241,102 @@ final class CaptureStartupTests: XCTestCase {
         XCTAssertEqual(left, CGRect(x: 0, y: 300, width: 120, height: 140))
     }
 
-    func testOwnSettingsCanSnapAndSurviveDisplayPixelCapture() async throws {
-        let screen = CGRect(x: 0, y: 0, width: 96, height: 96)
-        let display = CaptureDisplay(id: 1, frame: screen, scale: 1)
+    func testOwnWindowClassificationIncludesOrdinaryContentButNotTransientChrome() {
+        XCTAssertTrue(OwnWindowCapturePolicy.isOrdinary(explicitlyExcluded: false, collectionBehavior: [],
+                                                         styleMask: [.titled], level: .normal, isSheet: false))
+        XCTAssertTrue(OwnWindowCapturePolicy.isOrdinary(explicitlyExcluded: false, collectionBehavior: [],
+                                                         styleMask: [.borderless], level: .normal, isSheet: false))
+        XCTAssertTrue(OwnWindowCapturePolicy.isOrdinary(explicitlyExcluded: false, collectionBehavior: [.transient],
+                                                         styleMask: [.borderless], level: .modalPanel, isSheet: true))
+        XCTAssertFalse(OwnWindowCapturePolicy.isOrdinary(explicitlyExcluded: true, collectionBehavior: [.transient],
+                                                          styleMask: [.borderless], level: .modalPanel, isSheet: true))
+        XCTAssertFalse(OwnWindowCapturePolicy.isOrdinary(explicitlyExcluded: true, collectionBehavior: [],
+                                                          styleMask: [.titled], level: .normal, isSheet: false))
+        XCTAssertFalse(OwnWindowCapturePolicy.isOrdinary(explicitlyExcluded: false, collectionBehavior: [.transient],
+                                                          styleMask: [.titled], level: .normal, isSheet: false))
+        XCTAssertFalse(OwnWindowCapturePolicy.isOrdinary(explicitlyExcluded: false, collectionBehavior: [],
+                                                          styleMask: [.nonactivatingPanel], level: .normal, isSheet: false))
+        XCTAssertFalse(OwnWindowCapturePolicy.isOrdinary(explicitlyExcluded: false, collectionBehavior: [],
+                                                          styleMask: [.borderless], level: .popUpMenu, isSheet: false))
+    }
+
+    func testAppExclusionRecoversOwnTokenFromCatalogWindow() {
+        let policy = OwnWindowCapturePolicy(processID: 501, ordinaryWindowIDs: [10, 14])
+        XCTAssertEqual(policy.ownApplication(in: [502], windowOwners: [501], processIDOf: { $0 }), 501)
+        XCTAssertNil(policy.ownApplication(in: [502], windowOwners: [502], processIDOf: { $0 }))
+        XCTAssertEqual(policy.restrictingToCatalog([10]).ordinaryWindowIDs, [10])
+    }
+
+    func testFrozenOrdinaryWindowsSnapAndSurviveAcrossDisplays() async throws {
+        let first = CaptureDisplay(id: 1, frame: CGRect(x: 0, y: 0, width: 96, height: 96), scale: 1)
+        let second = CaptureDisplay(id: 2, frame: CGRect(x: 96, y: 0, width: 96, height: 96), scale: 1)
         let settingsID: CGWindowID = 10
-        let transientID: CGWindowID = 11
+        let overlayID: CGWindowID = 11
         let otherID: CGWindowID = 12
+        let toastID: CGWindowID = 13
+        let ocrID: CGWindowID = 14
+        let lateID: CGWindowID = 15
         let ownPID: pid_t = 501
         let otherPID: pid_t = 502
-        let policy = OwnWindowCapturePolicy(processID: ownPID, settingsWindowIDs: [settingsID])
-        let settingsRect = CGRect(x: 8, y: 8, width: 32, height: 32)
-        let transientRect = settingsRect
-        let otherRect = CGRect(x: 56, y: 48, width: 32, height: 32)
-        let layers = [(transientID, ownPID, transientRect), (settingsID, ownPID, settingsRect), (otherID, otherPID, otherRect)]
+        let policy = OwnWindowCapturePolicy(processID: ownPID, ordinaryWindowIDs: [settingsID, ocrID, lateID])
+            .restrictingToCatalog([settingsID, ocrID, overlayID, toastID])
+        let firstOwn = CGRect(x: 8, y: 8, width: 32, height: 32)
+        let secondOwn = firstOwn.offsetBy(dx: 96, dy: 0)
+        let external = CGRect(x: 56, y: 48, width: 32, height: 32)
+        let layers = [
+            (overlayID, ownPID, firstOwn), (settingsID, ownPID, firstOwn), (otherID, otherPID, external),
+            (toastID, ownPID, secondOwn), (ocrID, ownPID, secondOwn), (otherID + 30, otherPID, external.offsetBy(dx: 96, dy: 0)),
+        ]
         let rows = layers.map { id, pid, rect in
-            [
-                kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid,
-                kCGWindowLayer as String: 0, kCGWindowBounds as String: rect.dictionaryRepresentation
-            ] as [String: Any]
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid,
+             kCGWindowLayer as String: 0, kCGWindowBounds as String: rect.dictionaryRepresentation] as [String: Any]
         }
         let adapter = ScreenCaptureAdapter(
-            layout: { CaptureDisplayLayout(generation: 0, displays: [display]) },
+            layout: { CaptureDisplayLayout(generation: 0, displays: [first, second]) },
             hasAccess: { true },
-            windows: { _, _ in
-                WindowInspector.capturableWindows(
-                    from: rows, screenFrame: screen, primaryDisplayHeight: screen.height, policy: policy
-                )
-            },
             imageSource: {
-                // Simulate the ScreenCaptureKit app exclusions/exceptions without accessing the display.
-                let keep = layers.reversed().filter { id, pid, _ in
-                    pid != ownPID || policy.includesSettingsWindow(id, ownerPID: pid)
-                }
-                let context = try XCTUnwrap(CGContext(
-                    data: nil, width: 96, height: 96, bitsPerComponent: 8, bytesPerRow: 96 * 4,
-                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                ))
-                for (id, _, rect) in keep {
-                    context.setFillColor(red: id == transientID ? 1 : 0, green: id == settingsID ? 1 : 0,
-                                         blue: id == otherID ? 1 : 0, alpha: 1)
-                    context.fill(CGRect(x: rect.minX, y: screen.height - rect.maxY, width: rect.width, height: rect.height))
-                }
-                let image = try XCTUnwrap(context.makeImage())
-                return CaptureImageSource(displayIDs: [display.id], capture: { _ in image })
+                // The late app window is not in the catalog; app-wide exclusion still prevents it leaking.
+                let liveLayers = [(lateID, ownPID, secondOwn)] + layers
+                return CaptureImageSource(
+                    displayIDs: [first.id, second.id],
+                    windows: { target, _ in
+                        WindowInspector.capturableWindows(
+                            from: rows, screenFrame: target.frame, primaryDisplayHeight: 96, policy: policy
+                        )
+                    },
+                    capture: { target in
+                        let context = try XCTUnwrap(CGContext(
+                            data: nil, width: 96, height: 96, bitsPerComponent: 8, bytesPerRow: 96 * 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                        ))
+                        for (id, pid, rect) in liveLayers.reversed() where rect.intersects(target.frame) {
+                            guard pid != ownPID || policy.includesOwnWindow(id, ownerPID: pid) else { continue }
+                            context.setFillColor(red: [overlayID, toastID, lateID].contains(id) ? 1 : 0,
+                                                 green: pid == ownPID ? 1 : 0,
+                                                 blue: pid == otherPID ? 1 : 0, alpha: 1)
+                            context.fill(CGRect(x: rect.minX - target.frame.minX, y: 96 - rect.maxY,
+                                                width: rect.width, height: rect.height))
+                        }
+                        return try XCTUnwrap(context.makeImage())
+                    }
+                )
             }
         )
         let request = try ScreenCapturer.prepare(point: nil, using: adapter)
         let result = try await ScreenCapturer.capture(request, using: adapter)
-        let snapshot = try XCTUnwrap(result.snapshots.first)
-        XCTAssertEqual(snapshot.windows.map(\.windowID), [settingsID, otherID])
-        XCTAssertEqual(WindowInspector.window(at: CGPoint(x: 20, y: 20), in: snapshot.windows)?.windowID, settingsID)
-        XCTAssertEqual(WindowInspector.window(at: CGPoint(x: 60, y: 60), in: snapshot.windows)?.windowID, otherID)
-
-        let crop = try XCTUnwrap(snapshot.cgImage.cropping(to: settingsRect.insetBy(dx: 4, dy: 4)))
-        let pixels = try XCTUnwrap(crop.dataProvider?.data) as Data
-        XCTAssertEqual(Array(pixels.prefix(4)), [0, 255, 0, 255], "settings pixels must survive, not the red transient")
-        XCTAssertTrue(policy.excludesOwnTransient(transientID, ownerPID: ownPID))
-        XCTAssertFalse(policy.excludesOwnTransient(otherID, ownerPID: otherPID))
+        XCTAssertEqual(result.snapshots.count, 2)
+        for (snap, expectedOwn, expectedOther) in zip(result.snapshots, [(settingsID, otherID), (ocrID, otherID + 30)])
+            .map({ ($0.0, $0.1.0, $0.1.1) }) {
+            XCTAssertEqual(snap.windows.map(\.windowID), [expectedOwn, expectedOther])
+            XCTAssertEqual(WindowInspector.window(at: CGPoint(x: 20, y: 20), in: snap.windows)?.windowID, expectedOwn)
+            XCTAssertEqual(WindowInspector.window(at: CGPoint(x: 60, y: 60), in: snap.windows)?.windowID, expectedOther)
+            func pixel(_ rect: CGRect) throws -> [UInt8] {
+                let crop = try XCTUnwrap(snap.cgImage.cropping(to: rect))
+                return Array((try XCTUnwrap(crop.dataProvider?.data) as Data).prefix(4))
+            }
+            XCTAssertEqual(try pixel(firstOwn.insetBy(dx: 4, dy: 4)), [0, 255, 0, 255])
+            XCTAssertEqual(try pixel(external.insetBy(dx: 4, dy: 4)), [0, 0, 255, 255])
+        }
     }
 
     private func until(_ condition: () -> Bool) async throws {
@@ -281,10 +365,9 @@ private final class FakeCapture {
         ScreenCaptureAdapter(
             layout: { CaptureDisplayLayout(generation: self.generation, displays: self.displays) },
             hasAccess: { self.permissionGranted },
-            windows: { _, _ in [] },
             imageSource: {
                 self.catalogCalls += 1
-                return CaptureImageSource(displayIDs: self.available) { display in
+                return CaptureImageSource(displayIDs: self.available, windows: { _, _ in [] }) { display in
                     self.attempts.append(display.id)
                     try self.fault(display.id)
                     let context = CGContext(
@@ -312,5 +395,31 @@ private final class WaitingCapture {
         let waiting = reply
         reply = nil
         waiting?.resume(returning: value)
+    }
+}
+
+
+final class CaptureOverlayRecoveryTests: XCTestCase {
+    private func display(_ id: UInt32, x: CGFloat = 0, scale: CGFloat = 2) -> CaptureDisplay {
+        CaptureDisplay(id: id, frame: CGRect(x: x, y: 0, width: 1200, height: 800), scale: scale)
+    }
+
+    func testUncommittedSelectionNeedsFreshPixelsAfterWake() {
+        let screens = [display(1)]
+        XCTAssertEqual(CaptureOverlayRecovery.evaluate(captured: screens, editingID: nil, current: screens), .retake)
+    }
+
+    func testRetainsEditorWhileDroppingOnlyStaleSibling() {
+        let active = display(1), sibling = display(2, x: 1200)
+        XCTAssertEqual(CaptureOverlayRecovery.evaluate(
+            captured: [active, sibling], editingID: 1, current: [active, display(2, x: -1200)]
+        ), .keepEditor(dropping: [2]))
+    }
+
+    func testMissingMovedOrRescaledEditorCannotExportStaleSnapshot() {
+        let active = display(1), sibling = display(2, x: 1200)
+        for screens in [[sibling], [display(1, x: -1200), sibling], [display(1, scale: 1), sibling]] {
+            XCTAssertEqual(CaptureOverlayRecovery.evaluate(captured: [active, sibling], editingID: 1, current: screens), .retake)
+        }
     }
 }

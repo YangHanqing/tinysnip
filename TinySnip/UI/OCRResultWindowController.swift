@@ -6,6 +6,39 @@ enum OCRResultMode {
     case translate
 }
 
+/// Metadata belongs to a single translation attempt, not the live settings.
+struct AITranslationTiming {
+    private(set) var attemptID: UUID?
+    private(set) var model: String?
+    private var began: ContinuousClock.Instant?
+    private(set) var duration: Duration?
+    private(set) var wasCancelled = false
+
+    mutating func begin(_ id: UUID) {
+        self = Self()
+        attemptID = id
+    }
+
+    mutating func start(_ id: UUID, model: String, at instant: ContinuousClock.Instant = .now) {
+        guard attemptID == id, began == nil else { return }
+        self.model = model
+        began = instant
+    }
+
+    mutating func finish(_ id: UUID, at instant: ContinuousClock.Instant = .now, cancelled: Bool = false) {
+        guard attemptID == id else { return }
+        duration = began.map { $0.duration(to: instant) }
+        wasCancelled = cancelled
+        attemptID = nil
+    }
+
+    static func elapsedLabel(_ duration: Duration, locale: Locale = .current) -> String {
+        let parts = duration.components
+        let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+        return seconds.formatted(.number.precision(.fractionLength(1)).locale(locale)) + " s"
+    }
+}
+
 @MainActor
 @Observable
 final class OCRResultViewModel {
@@ -20,6 +53,7 @@ final class OCRResultViewModel {
     func translationAvailabilityChanged() {
         guard !aiTranslationEnabled else { return }
         cancelAITranslation()
+        aiTiming = AITranslationTiming()
         aiTranslatedText = ""
         aiErrorMessage = nil
         showAIConfigPrompt = false
@@ -46,6 +80,7 @@ final class OCRResultViewModel {
     var systemErrorMessage: String?
 
     // AI translation (OpenAI-compatible BYOK)
+    private(set) var aiTiming = AITranslationTiming()
     var aiTranslatedText: String = ""
     var isAITranslating: Bool = false
     var aiErrorMessage: String?
@@ -146,6 +181,7 @@ final class OCRResultViewModel {
     private func clearResultsAndErrors() {
         hasRequestedTranslation = false
         cancelAllTranslations()
+        aiTiming = AITranslationTiming()
         systemTranslatedText = ""
         systemErrorMessage = nil
         aiTranslatedText = ""
@@ -190,6 +226,7 @@ final class OCRResultViewModel {
 
     func triggerAITranslation() {
         guard aiTranslationEnabled, !isAITranslating else { return }
+        aiTiming = AITranslationTiming()
 
         clipboardError = nil
         showAIConfigPrompt = false
@@ -218,6 +255,8 @@ final class OCRResultViewModel {
         let textToTranslate = effectiveSourceText
 
         aiTask?.cancel()
+        let id = UUID()
+        aiTiming.begin(id)
         isAITranslating = true
         aiTranslatedText = ""
 
@@ -230,12 +269,14 @@ final class OCRResultViewModel {
             do {
                 let apiKey = try await TranslationKeychain.readInBackground(endpoint: keychainAccount)
                 try Task.checkCancellation()
+                guard self.aiTiming.attemptID == id else { return }
                 guard self.aiTranslationEnabled else {
                     self.translationAvailabilityChanged()
                     return
                 }
 
                 if !isLocalhost, apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.aiTiming.finish(id)
                     self.isAITranslating = false
                     self.showAIConfigPrompt = true
                     return
@@ -246,22 +287,35 @@ final class OCRResultViewModel {
                     source: source,
                     target: target,
                     config: config,
-                    apiKey: apiKey
-                ) { [weak self] partial in
-                    guard !Task.isCancelled, let self, self.isAITranslating, self.aiTranslationEnabled else { return }
-                    self.aiTranslatedText = partial
-                }
-                guard !Task.isCancelled else { return }
+                    apiKey: apiKey,
+                    onRequestStart: { [weak self] model in
+                        guard !Task.isCancelled, let self, self.aiTranslationEnabled, self.aiTiming.attemptID == id else {
+                            throw CancellationError()
+                        }
+                        self.aiTiming.start(id, model: model)
+                    },
+                    onPartial: { [weak self] partial in
+                        guard !Task.isCancelled, let self, self.isAITranslating, self.aiTranslationEnabled, self.aiTiming.attemptID == id else { return }
+                        self.aiTranslatedText = partial
+                    }
+                )
+                guard !Task.isCancelled, self.aiTiming.attemptID == id else { return }
                 guard self.aiTranslationEnabled else {
                     self.translationAvailabilityChanged()
                     return
                 }
+                self.aiTiming.finish(id)
                 self.aiTranslatedText = finalText
                 self.isAITranslating = false
                 self.aiErrorMessage = nil
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.aiTiming.attemptID == id else { return }
+                guard self.aiTranslationEnabled else {
+                    self.translationAvailabilityChanged()
+                    return
+                }
                 self.isAITranslating = false
+                self.aiTiming.finish(id)
                 self.aiTranslatedText = ""
                 self.aiErrorMessage = error.localizedDescription
             }
@@ -272,6 +326,7 @@ final class OCRResultViewModel {
         if isAITranslating {
             aiTranslatedText = ""
         }
+        if let id = aiTiming.attemptID { aiTiming.finish(id, cancelled: true) }
         aiTask?.cancel()
         aiTask = nil
         isAITranslating = false

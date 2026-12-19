@@ -90,7 +90,8 @@ struct OCRResultView: View {
                 }
             ))
             .toggleStyle(.checkbox)
-            .fixedSize()
+            .lineLimit(1)
+            .layoutPriority(-1)
             .help("自动合并同一段落内的 OCR 视觉换行，提升长句翻译连贯性")
             Button(action: viewModel.translate) {
                 HStack(spacing: 6) {
@@ -129,6 +130,13 @@ struct OCRResultView: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
+    private func timingDescription(_ model: String) -> String {
+        guard let duration = viewModel.aiTiming.duration else {
+            return String(localized: "模型：\(model)")
+        }
+        return String(localized: "模型：\(model)，请求耗时：\(AITranslationTiming.elapsedLabel(duration))")
+    }
+
     private func result(isAI: Bool) -> some View {
         let text = isAI ? viewModel.aiTranslatedText : viewModel.systemTranslatedText
         let running = isAI ? viewModel.isAITranslating : viewModel.isSystemTranslating
@@ -142,6 +150,24 @@ struct OCRResultView: View {
                 } icon: {
                     Image(systemName: isAI ? "sparkles" : "globe")
                         .foregroundStyle(isAI ? Color.indigo : Color.teal)
+                }
+                if isAI, let model = viewModel.aiTiming.model {
+                    HStack(spacing: 5) {
+                        Text(verbatim: model)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if let elapsed = viewModel.aiTiming.duration {
+                            Text(verbatim: AITranslationTiming.elapsedLabel(elapsed))
+                                .monospacedDigit()
+                                .fixedSize()
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .layoutPriority(-1)
+                    .help(timingDescription(model))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(timingDescription(model))
                 }
                 Spacer()
                 if running {
@@ -180,6 +206,12 @@ struct OCRResultView: View {
                             Text(error).textSelection(.enabled)
                         }
                         Button("重试", action: retry)
+                    }
+                } else if isAI && viewModel.aiTiming.wasCancelled {
+                    VStack(spacing: 8) {
+                        Text("翻译已取消")
+                        Button("重试", action: retry)
+                            .disabled(!viewModel.hasSourceText)
                     }
                 } else {
                     Button("翻译", action: retry)

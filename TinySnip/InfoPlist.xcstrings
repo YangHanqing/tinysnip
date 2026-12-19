@@ -20,6 +20,36 @@
             "state": "translated",
             "value": "TinySnip 需要螢幕錄製權限才能截取你選擇的視窗或螢幕區域。所有影像與文字辨識皆在此 Mac 上處理。"
           }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TinySnipは、選択したウインドウや画面の範囲を撮影するために画面収録の許可を必要とします。画像処理と文字認識はこのMac上で行われます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TinySnip에서 선택한 윈도우 또는 화면 영역을 캡처하려면 화면 기록 권한이 필요합니다. 이미지 처리와 텍스트 인식은 이 Mac에서 수행됩니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TinySnip benötigt die Berechtigung zur Bildschirmaufnahme, um das gewählte Fenster oder den gewählten Bereich aufzunehmen. Bilder und Texterkennung werden auf diesem Mac verarbeitet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TinySnip a besoin de l’autorisation d’enregistrer l’écran pour capturer la fenêtre ou la zone choisie. Le traitement des images et la reconnaissance de texte se font sur ce Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TinySnip necesita permiso para grabar la pantalla y capturar la ventana o zona que elijas. El procesamiento de imágenes y el reconocimiento de texto se realizan en este Mac."
+          }
         }
       }
     }

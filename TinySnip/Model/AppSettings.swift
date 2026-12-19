@@ -46,6 +46,11 @@ final class AppSettings {
 
     var showMenuBarIcon: Bool { didSet { defaults?.set(showMenuBarIcon, forKey: Keys.showMenuBarIcon) } }
     var appearance: AppAppearance { didSet { defaults?.set(appearance.rawValue, forKey: Keys.appearance) } }
+    var interfaceLanguage: AppLanguage {
+        didSet {
+            if interfaceLanguage != oldValue { interfaceLanguage.save(to: defaults) }
+        }
+    }
     /// Ask GitHub for a newer release once every 30 days (`UpdateChecker`).
     var checkForUpdates: Bool { didSet { defaults?.set(checkForUpdates, forKey: Keys.checkForUpdates) } }
     var shortcut: Shortcut {
@@ -116,6 +121,7 @@ final class AppSettings {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
+        interfaceLanguage = AppLanguage.load(from: defaults)
         aiKeyStatuses = defaults?.dictionary(forKey: Keys.aiKeyStatuses) as? [String: String] ?? [:]
         showMenuBarIcon = defaults?.object(forKey: Keys.showMenuBarIcon) as? Bool ?? (defaults != nil)
         appearance = defaults?.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
