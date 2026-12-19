@@ -90,7 +90,8 @@ struct OCRResultView: View {
                 }
             ))
             .toggleStyle(.checkbox)
-            .fixedSize()
+            .lineLimit(1)
+            .layoutPriority(-1)
             .help("自动合并同一段落内的 OCR 视觉换行，提升长句翻译连贯性")
             Button(action: viewModel.translate) {
                 HStack(spacing: 6) {
