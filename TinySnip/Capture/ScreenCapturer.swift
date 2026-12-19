@@ -104,6 +104,7 @@ enum ScreenCapturer {
         func checkCurrent() throws {
             try Task.checkCancellation()
             guard adapter.layout() == request.layout else { throw ScreenCaptureError.displayLayoutChanged }
+            guard adapter.hasAccess() else { throw ScreenCaptureError.permissionDenied }
         }
 
         try checkCurrent()
@@ -203,6 +204,9 @@ private final class SystemScreenCaptureAdapter {
                     policy.includesOwnWindow($0.windowID, ownerPID: $0.owningApplication?.processID)
                 }
                 let otherApps = content.applications.filter { $0.processID != policy.processID }
+                // Do not pass an empty inclusion filter: it must never be
+                // interpreted as an unrestricted capture by the system.
+                guard ownApp != nil || !otherApps.isEmpty else { throw ScreenCaptureError.displayNotFound }
                 let otherPIDs = Set(otherApps.map(\.processID))
                 let frozenWindows = WindowInspector.onScreenWindowList().filter { entry in
                     guard ownApp == nil else { return true }

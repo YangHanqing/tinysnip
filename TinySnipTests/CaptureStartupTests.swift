@@ -110,6 +110,51 @@ final class CaptureStartupTests: XCTestCase {
         XCTAssertEqual(recovered.missedDisplayCount, 0)
     }
 
+    func testPermissionRevokedAfterTheSystemReturnsAnImageDiscardsTheCapture() async throws {
+        let fake = FakeCapture()
+        let request = try ScreenCapturer.prepare(point: nil, using: fake.adapter)
+        fake.fault = { [unowned fake] id in
+            if id == 2 { fake.permissionGranted = false }
+        }
+        do {
+            _ = try await ScreenCapturer.capture(request, using: fake.adapter)
+            XCTFail("A successful but now unauthorized image must not deliver a batch.")
+        } catch let error as ScreenCaptureError {
+            guard case .permissionDenied = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertEqual(fake.attempts, [1, 2])
+    }
+
+    func testFloatingResultWindowSnapsOnBothSidesOfMixedScaleDisplaySeam() throws {
+        let primary = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let portrait = CGRect(x: 1920, y: 0, width: 900, height: 1440)
+        let floatingBounds = CGRect(x: 1850, y: 30, width: 250, height: 120)
+        let floatingLayer = NSWindow.Level.floating.rawValue
+        func row(id: CGWindowID, layer: Int) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid_t(501),
+             kCGWindowLayer as String: layer, kCGWindowBounds as String: floatingBounds.dictionaryRepresentation]
+        }
+        let policy = OwnWindowCapturePolicy(processID: 501, ordinaryWindowIDs: [70])
+        let rows = [row(id: 71, layer: NSWindow.Level.popUpMenu.rawValue), row(id: 70, layer: floatingLayer)]
+        func pick(_ screen: CGRect, point: CGPoint) -> CapturableWindow? {
+            let windows = WindowInspector.capturableWindows(
+                from: rows, screenFrame: screen, primaryDisplayHeight: primary.height, policy: policy
+            )
+            return WindowInspector.window(at: point, in: windows)
+        }
+        XCTAssertTrue(OwnWindowCapturePolicy.isOrdinary(explicitlyExcluded: false, collectionBehavior: [],
+            styleMask: [.titled], level: .floating, isSheet: false))
+        let mainPart = try XCTUnwrap(pick(primary, point: CGPoint(x: 1890, y: 75)))
+        let portraitPart = try XCTUnwrap(pick(portrait, point: CGPoint(x: 60, y: 420)))
+        XCTAssertEqual(mainPart.windowID, 70)
+        XCTAssertEqual(portraitPart.windowID, 70)
+        XCTAssertEqual(mainPart.frameInDisplay, CGRect(x: 1850, y: 30, width: 70, height: 120))
+        XCTAssertEqual(portraitPart.frameInDisplay, CGRect(x: 0, y: 390, width: 180, height: 120))
+        XCTAssertEqual(DisplayGeometry.localRectToPixelRect(
+            portraitPart.frameInDisplay, displaySize: portrait.size, imagePixelSize: CGSize(width: 1800, height: 2880)
+        ), CGRect(x: 0, y: 780, width: 360, height: 240))
+    }
+
     func testWatchdogUnlocksWhileOldOperationWaitsAndIgnoresItsLateReply() async throws {
         let startup = CaptureStartup<Int>(timeout: .milliseconds(50))
         let old = WaitingCapture()
