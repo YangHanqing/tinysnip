@@ -61,6 +61,22 @@ final class AppSettings {
     var redactTextOnly: Bool {
         didSet { defaults?.set(redactTextOnly, forKey: Keys.redactTextOnly) }
     }
+    /// Best-known state from explicit key operations. No Keychain access is
+    /// needed to render settings, even with a locked or legacy Keychain.
+    enum AIKeyStatus: String { case unknown, saved, removed }
+
+    func aiKeyStatus(for account: String) -> AIKeyStatus {
+        AIKeyStatus(rawValue: aiKeyStatuses[account] ?? "") ?? .unknown
+    }
+
+    func recordAIKeyStatus(_ status: AIKeyStatus, for account: String) {
+        aiKeyStatuses[account] = status.rawValue
+    }
+
+    private var aiKeyStatuses: [String: String] {
+        didSet { defaults?.set(aiKeyStatuses, forKey: "aiKeyStatuses") }
+    }
+
     var aiTranslationEndpoint: String {
         didSet { defaults?.set(aiTranslationEndpoint, forKey: Keys.aiTranslationEndpoint) }
     }
@@ -89,6 +105,7 @@ final class AppSettings {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
+        aiKeyStatuses = defaults?.dictionary(forKey: "aiKeyStatuses") as? [String: String] ?? [:]
         showMenuBarIcon = defaults?.object(forKey: Keys.showMenuBarIcon) as? Bool ?? (defaults != nil)
         appearance = defaults?.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
         checkForUpdates = defaults?.object(forKey: Keys.checkForUpdates) as? Bool ?? (defaults != nil)

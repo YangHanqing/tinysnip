@@ -185,15 +185,19 @@ final class SettingsAndUpdateTests: XCTestCase {
         return level
     }
 
-    func testFailedAPIKeySaveRollsBackUnlessANewerEditWon() {
-        XCTAssertEqual(
-            APIKeySaveBookkeeping.committedKeyAfterFailure(current: "new", attempted: "new", previous: "old"),
-            "old"
-        )
-        XCTAssertEqual(
-            APIKeySaveBookkeeping.committedKeyAfterFailure(current: "newer", attempted: "new", previous: "old"),
-            "newer"
-        )
+    func testAPIKeyStatusUsesOnlyPerEndpointPreferences() {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let endpoint = "https://example.test/v1/chat/completions"
+        let sibling = "https://other.test/v1/chat/completions"
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(settings.aiKeyStatus(for: endpoint), .unknown)
+        settings.recordAIKeyStatus(.saved, for: endpoint)
+        XCTAssertEqual(AppSettings(defaults: defaults).aiKeyStatus(for: endpoint), .saved)
+        XCTAssertEqual(AppSettings(defaults: defaults).aiKeyStatus(for: sibling), .unknown)
+        settings.recordAIKeyStatus(.removed, for: endpoint)
+        XCTAssertEqual(AppSettings(defaults: defaults).aiKeyStatus(for: endpoint), .removed)
     }
 
     func testUpdateCheckerVersionParsingAndReleaseValidation() throws {

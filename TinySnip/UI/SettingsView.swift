@@ -127,12 +127,9 @@ struct SettingsView: View {
     @State private var hasScreenPermission = ScreenCapturePermission.hasAccess
     @State private var explainingPermission = false
     @State private var apiKeyDraft = ""
-    @State private var loadedAPIKey = ""
-    @State private var loadedAccount: String?
-    @State private var isLoadingAPIKey = false
     @State private var apiKeyMessage: String?
-    @State private var keySaveTask: Task<Void, Never>?
-    @State private var showAPIKey = false
+    @State private var isChangingAPIKey = false
+    @State private var connectionTestTask: Task<Void, Never>?
     @State private var isTestingConnection = false
     @State private var connectionTestMessage: String?
     @State private var connectionTestSucceeded = false
@@ -186,25 +183,21 @@ struct SettingsView: View {
         .preferredColorScheme(settings.appearance.colorScheme)
         .onChange(of: settings.appearance) { NSApp.appearance = settings.appearance.nsAppearance }
         .onChange(of: navigation.page) { _, _ in
-            saveAPIKey()
-            showAPIKey = false
             focusedField = nil
+            clearKeyDraft()
         }
-        .onChange(of: settings.aiTranslationEndpoint) { connectionTestMessage = nil }
-        .onChange(of: settings.aiTranslationModel) { connectionTestMessage = nil }
+        .onChange(of: keyAccount) { clearKeyDraft() }
+        .onChange(of: settings.aiTranslationModel) { cancelConnectionTest() }
+        .onChange(of: settings.aiTranslationEnabled) {
+            if !settings.aiTranslationEnabled { clearKeyDraft() }
+        }
         .onChange(of: apiKeyDraft) { connectionTestMessage = nil }
-        .onChange(of: focusedField) { oldValue, _ in
-            if oldValue == .apiKey {
-                saveAPIKey()
-            }
-        }
         .onReceive(refresh) { _ in
             hasScreenPermission = ScreenCapturePermission.hasAccess
             loginStatus = LoginItem.status
         }
         .onAppear { UpdateChecker.shared.checkIfDue() }
-        .onDisappear { saveAPIKey() }
-        .task(id: keyAccount) { await loadAPIKey(for: keyAccount) }
+        .onDisappear { clearKeyDraft() }
     }
 
     private var generalSection: some View {
@@ -281,32 +274,22 @@ struct SettingsView: View {
                     .multilineTextAlignment(.leading)
                     .focused($focusedField, equals: .model)
                 LabeledContent("API Key") {
-                    HStack(spacing: 8) {
-                        Group {
-                            if showAPIKey {
-                                TextField("API Key", text: $apiKeyDraft)
-                            } else {
-                                SecureField("API Key", text: $apiKeyDraft)
-                            }
+                    VStack(alignment: .trailing, spacing: 6) {
+                        Text(keyStatusLabel)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        SecureField("新的 API Key", text: $apiKeyDraft)
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .focused($focusedField, equals: .apiKey)
+                        HStack {
+                            Button("删除 API Key", role: .destructive) { changeAPIKey(remove: true) }
+                                .disabled(keyStatus == .removed)
+                            Button("保存 API Key") { changeAPIKey(remove: false) }
+                                .disabled(apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
-                        .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
-                        .multilineTextAlignment(.leading)
-                        .focused($focusedField, equals: .apiKey)
-                        .onSubmit { saveAPIKey() }
-
-                        Button {
-                            showAPIKey.toggle()
-                        } label: {
-                            Label(
-                                showAPIKey ? "隐藏 API Key" : "显示 API Key",
-                                systemImage: showAPIKey ? "eye.slash" : "eye"
-                            )
-                            .labelStyle(.iconOnly)
-                        }
-                        .help(showAPIKey ? "隐藏 API Key" : "显示 API Key")
                     }
-                    .disabled(loadedAccount == nil || loadedAccount != keyAccount || isLoadingAPIKey)
+                    .disabled(keyAccount == nil || isChangingAPIKey || isTestingConnection)
                 }
                 if let apiKeyMessage {
                     Text(apiKeyMessage).font(.caption).foregroundStyle(.secondary)
@@ -316,9 +299,9 @@ struct SettingsView: View {
 
                 HStack(spacing: 10) {
                     Button("测试连接", action: runConnectionTest)
-                        .disabled(isTestingConnection || !settings.hasAIEndpointAndModel
-                                  || loadedAccount != keyAccount || isLoadingAPIKey
-                                  || (!settings.isLocalhostAIEndpoint && apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                        .disabled(!settings.aiTranslationEnabled || isTestingConnection || isChangingAPIKey
+                                  || !settings.hasAIEndpointAndModel || keyAccount == nil
+                                  || !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
                     if isTestingConnection {
                         ProgressView()
@@ -358,79 +341,78 @@ struct SettingsView: View {
         return settings.aiKeychainAccount
     }
 
-    private func loadAPIKey(for account: String?) async {
-        saveAPIKey()
-        loadedAccount = nil
-        loadedAPIKey = ""
-        apiKeyDraft = ""
-        apiKeyMessage = nil
-        isLoadingAPIKey = account != nil
-        guard let account else { return }
-        await keySaveTask?.value
-        do {
-            try await Task.sleep(for: .milliseconds(250))
-            let key = try await TranslationKeychain.readInBackground(endpoint: account)
-            guard !Task.isCancelled, keyAccount == account else { return }
-            loadedAccount = account
-            loadedAPIKey = key
-            apiKeyDraft = key
-        } catch {
-            guard !Task.isCancelled, keyAccount == account else { return }
-            apiKeyMessage = error.localizedDescription
-        }
-        isLoadingAPIKey = false
+    private var keyStatus: AppSettings.AIKeyStatus {
+        keyAccount.map { settings.aiKeyStatus(for: $0) } ?? .unknown
     }
 
-    private func saveAPIKey() {
-        guard let account = loadedAccount else { return }
-        let key = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard key != loadedAPIKey else { return }
-        let previousKey = loadedAPIKey
-        loadedAPIKey = key
-        let previousSave = keySaveTask
-        keySaveTask = Task {
-            await previousSave?.value
+    private var keyStatusLabel: LocalizedStringKey {
+        guard keyAccount != nil else { return "请先填写有效的接口地址" }
+        switch keyStatus {
+        case .saved: return "已保存 API Key"
+        case .removed: return "未配置 API Key"
+        case .unknown: return "未确认（可能已有 API Key）"
+        }
+    }
+
+    private func clearKeyDraft() {
+        apiKeyDraft = ""
+        apiKeyMessage = nil
+        cancelConnectionTest()
+    }
+
+    private func cancelConnectionTest() {
+        connectionTestTask?.cancel()
+        connectionTestMessage = nil
+    }
+
+    private func changeAPIKey(remove: Bool) {
+        guard let account = keyAccount, !isChangingAPIKey, !isTestingConnection else { return }
+        let draft = apiKeyDraft
+        let key = remove ? "" : draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard remove || !key.isEmpty else { return }
+        isChangingAPIKey = true
+        apiKeyMessage = nil
+        Task {
+            defer { isChangingAPIKey = false }
             do {
                 try await TranslationKeychain.saveInBackground(key, endpoint: account)
+                settings.recordAIKeyStatus(remove ? .removed : .saved, for: account)
+                if keyAccount == account, apiKeyDraft == draft { apiKeyDraft = "" }
             } catch {
-                guard loadedAccount == account else { return }
-                let committed = APIKeySaveBookkeeping.committedKeyAfterFailure(
-                    current: loadedAPIKey,
-                    attempted: key,
-                    previous: previousKey
-                )
-                guard committed != loadedAPIKey else { return }
-                loadedAPIKey = committed
-                apiKeyMessage = error.localizedDescription
+                if keyAccount == account { apiKeyMessage = error.localizedDescription }
             }
         }
     }
 
     private func runConnectionTest() {
-        saveAPIKey()
+        guard settings.aiTranslationEnabled, !isTestingConnection, !isChangingAPIKey,
+              settings.hasAIEndpointAndModel, let account = keyAccount,
+              apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         connectionTestMessage = nil
         connectionTestSucceeded = false
         isTestingConnection = true
-
-        let config = AITranslationConfig(
-            endpoint: settings.aiTranslationEndpoint,
-            model: settings.aiTranslationModel
-        )
-        let key = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        Task {
-            do {
-                try await AITranslationService.testConnection(config: config, apiKey: key)
+        let config = AITranslationConfig(endpoint: settings.aiTranslationEndpoint, model: settings.aiTranslationModel)
+        let needsKey = !settings.isLocalhostAIEndpoint
+        connectionTestTask = Task {
+            defer {
                 isTestingConnection = false
-                guard config.endpoint == settings.aiTranslationEndpoint, config.model == settings.aiTranslationModel,
-                      key == apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+                connectionTestTask = nil
+            }
+            do {
+                let key = try await TranslationKeychain.readInBackground(endpoint: account)
+                try Task.checkCancellation()
+                guard settings.aiTranslationEnabled, keyAccount == account,
+                      config.model == settings.aiTranslationModel else { return }
+                settings.recordAIKeyStatus(key.isEmpty ? .removed : .saved, for: account)
+                guard !needsKey || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw AITranslationError.missingConfiguration
+                }
+                try await AITranslationService.testConnection(config: config, apiKey: key)
+                guard !Task.isCancelled else { return }
                 connectionTestSucceeded = true
                 connectionTestMessage = String(localized: "连接成功")
             } catch {
-                isTestingConnection = false
-                guard config.endpoint == settings.aiTranslationEndpoint, config.model == settings.aiTranslationModel,
-                      key == apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-                connectionTestSucceeded = false
+                guard !Task.isCancelled else { return }
                 connectionTestMessage = error.localizedDescription
             }
         }
@@ -443,14 +425,6 @@ struct SettingsView: View {
 
     private func note(_ text: LocalizedStringKey) -> some View {
         Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Rolls a failed keychain write back so the next save retries.
-/// A newer edit that already replaced the committed key is left alone.
-enum APIKeySaveBookkeeping {
-    static func committedKeyAfterFailure(current: String, attempted: String, previous: String) -> String {
-        current == attempted ? previous : current
     }
 }
 
