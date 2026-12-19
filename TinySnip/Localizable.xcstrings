@@ -177,22 +177,6 @@
         }
       }
     },
-    "确认打码": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirm redaction"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確認打碼"
-          }
-        }
-      }
-    },
     "整块遮盖": {
       "localizations": {
         "en": {
@@ -381,22 +365,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在辨識待打碼文字…"
-          }
-        }
-      }
-    },
-    "请检查是否有漏识别的文字，再复制或保存。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check for any text that was missed before copying or saving."
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "請檢查是否有漏辨識的文字，再拷貝或儲存。"
           }
         }
       }

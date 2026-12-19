@@ -50,20 +50,76 @@ struct PrivacyRedactionGrid {
     }
 }
 
-/// Both textures are opaque, and their only inputs are the style, its
-/// appearance level and display coordinates. The captured image cannot
-/// enter this path, even when different kinds of covers overlap.
+/// A single coarse color for each mosaic, never a per-tile measurement.
+struct PrivacyMosaicTone {
+    let red: Int
+    let green: Int
+    let blue: Int
+
+    static let neutral = PrivacyMosaicTone(red: 176, green: 176, blue: 176)
+
+    func pixel(delta: Int) -> (UInt8, UInt8, UInt8) {
+        func component(_ value: Int) -> UInt8 {
+            UInt8(clamping: max(9, min(246, value)) + delta)
+        }
+        return (component(red), component(green), component(blue))
+    }
+}
+
+/// Reads only single native pixels that stay visible in this export. Filtering
+/// against all outward-rounded covers also excludes overlapping and adjacent
+/// masks. No resampling kernel can reach back into a protected rectangle.
+struct PrivacyMosaicSampler {
+    let image: CGImage
+    let visiblePixels: CGRect
+    let coveredPixels: [CGRect]
+
+    func tone(around pixels: CGRect) -> PrivacyMosaicTone {
+        let visibleCover = pixels.intersection(visiblePixels)
+        guard !visibleCover.isEmpty, !visibleCover.isNull,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let pixel = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                                    bytesPerRow: 4, space: space,
+                                    bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue |
+                                        CGImageAlphaInfo.premultipliedLast.rawValue),
+              let bytes = pixel.data?.assumingMemoryBound(to: UInt8.self) else { return .neutral }
+
+        pixel.interpolationQuality = .none
+        pixel.setBlendMode(.copy)
+        var samples: [(luma: Int, tone: PrivacyMosaicTone)] = []
+        func sample(x: CGFloat, y: CGFloat) {
+            let point = CGPoint(x: x.rounded(.down), y: y.rounded(.down))
+            let center = CGPoint(x: point.x + 0.5, y: point.y + 0.5)
+            guard visiblePixels.contains(center),
+                  !coveredPixels.contains(where: { $0.contains(center) }),
+                  let source = image.cropping(to: CGRect(origin: point, size: CGSize(width: 1, height: 1))) else { return }
+            pixel.draw(source, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            guard bytes[3] == 255 else { return }
+            let r = Int(bytes[0]), g = Int(bytes[1]), b = Int(bytes[2])
+            func coarse(_ value: Int) -> Int { ((value + 4) / 8) * 8 }
+            samples.append((r * 3 + g * 6 + b, PrivacyMosaicTone(red: coarse(r), green: coarse(g), blue: coarse(b))))
+        }
+
+        for fraction in [CGFloat(0.2), 0.5, 0.8] {
+            let x = visibleCover.minX + visibleCover.width * fraction
+            let y = visibleCover.minY + visibleCover.height * fraction
+            sample(x: x, y: visibleCover.minY - 3)
+            sample(x: x, y: visibleCover.maxY + 2)
+            sample(x: visibleCover.minX - 3, y: y)
+            sample(x: visibleCover.maxX + 2, y: y)
+        }
+        // Use a representative luminance without mixing in a stray pixel
+        // from a nearby glyph. No usable surround means neutral opaque fill.
+        return samples.sorted { $0.luma < $1.luma }.dropFirst(samples.count / 2).first?.tone ?? .neutral
+    }
+}
+
+/// Both textures remain opaque. Only the mosaic palette can use a coarse
+/// tone from unmasked surroundings; the tile pattern itself is independent.
 enum PrivacyCoverRenderer {
     private typealias RGB = (UInt8, UInt8, UInt8)
-
-    private static let slate: [RGB] = [
-        (47, 55, 66), (57, 67, 78), (68, 78, 90),
-        (80, 90, 102), (93, 103, 114), (109, 118, 128),
-    ]
     private static let mosaicSide = 16
-    private static let mosaic = makeTile(side: mosaicSide) { x, y in
-        slate[Int(textureHash(x, y) % UInt32(slate.count))]
-    }
+    private static let mosaicDeltas = [-12, -8, -4, 0, 4, 8]
 
     // Tile-sized static data, not a bitmap of the screenshot. Periodic soft
     // highlights and restrained grain suggest frosted glass, without letting
@@ -117,7 +173,8 @@ enum PrivacyCoverRenderer {
         )
     }
 
-    static func draw(style: RedactStyle, in rect: CGRect, level: RedactLevel, context: CGContext) {
+    static func draw(style: RedactStyle, in rect: CGRect, level: RedactLevel,
+                     mosaicTone: PrivacyMosaicTone = .neutral, context: CGContext) {
         let tile: CGImage?
         let tileLength: CGFloat
         let fallback: CGColor
@@ -131,9 +188,12 @@ enum PrivacyCoverRenderer {
             tileLength = CGFloat(frostSide)
             fallback = CGColor(srgbRed: 0.62, green: 0.69, blue: 0.74, alpha: 1)
         case .mosaic:
-            tile = mosaic
+            tile = makeTile(side: mosaicSide) { x, y in
+                mosaicTone.pixel(delta: mosaicDeltas[Int(textureHash(x, y) % UInt32(mosaicDeltas.count))])
+            }
             tileLength = CGFloat(mosaicSide) * level.mosaicScale
-            fallback = CGColor(srgbRed: 0.27, green: 0.31, blue: 0.35, alpha: 1)
+            let (r, g, b) = mosaicTone.pixel(delta: 0)
+            fallback = CGColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
         case .solidCover:
             tile = nil
             tileLength = 0

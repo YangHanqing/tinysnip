@@ -302,12 +302,6 @@ struct OverlayToolbarView: View {
     @ViewBuilder
     private func statusActionButton(_ action: StatusRetryAction) -> some View {
         switch action {
-        case .approveTextRedaction:
-            Button("确认打码") { onRetryAction(action) }
-                .buttonStyle(.borderedProminent)
-                .tint(accent)
-                .controlSize(.small)
-                .fixedSize()
         case .coverTextRedactionRegion:
             Button("整块遮盖") { onRetryAction(action) }
                 .buttonStyle(.bordered)

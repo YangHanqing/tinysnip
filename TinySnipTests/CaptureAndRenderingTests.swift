@@ -271,20 +271,16 @@ final class CaptureAndRenderingTests: XCTestCase {
             XCTAssertEqual(main.frame, fixed)
             XCTAssertTrue(accessories.isHidden)
 
-            // The OCR reminder is visible even after dismissing the tool; pending/review/failed
-            // are durable privacy states, not one-shot notices. None may move the main bar.
+            // Pending and failed OCR keep their safeguards without moving the main bar.
+            // Success dismisses the strip and allows export immediately.
             XCTAssertTrue(state.beginTextRedaction(in: selection))
             canvas.refreshToolbarLayout()
             XCTAssertTrue(state.imageDeliveryBlockedByRedaction)
             XCTAssertEqual(main.frame, fixed)
             XCTAssertFalse(accessories.isHidden)
-            state.requestTextRedactionReview()
+            state.completeTextRedaction(with: [])
             canvas.refreshToolbarLayout()
-            XCTAssertEqual(main.frame, fixed)
-            XCTAssertFalse(accessories.isHidden)
-            XCTAssertTrue(state.imageDeliveryBlockedByRedaction)
-            XCTAssertTrue(state.visibleStatusBanner?.additionalActions.contains(.approveTextRedaction) == true)
-            accessories.rootView.onRetryAction(.approveTextRedaction)
+            XCTAssertNil(state.visibleStatusBanner)
             XCTAssertFalse(state.imageDeliveryBlockedByRedaction)
             XCTAssertTrue(accessories.isHidden)
             XCTAssertEqual(main.frame, fixed)

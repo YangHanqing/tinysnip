@@ -32,7 +32,7 @@ Trigger the global shortcut to select a region or snap to any window, annotate o
 
 ## Before You Share a Screenshot
 
-- **Privacy Cover (default)**: Replaces covered pixels with opaque mosaic tiles. Fine, Medium, and Coarse change only the tile size.
+- **Privacy Cover (default)**: Replaces covered pixels with opaque mosaic tiles. The palette draws from a few background pixels inside the export but outside all covers. Fine, Medium, and Coarse change only the tile size.
 - **Frosted Glass Cover**: Keeps the frosted look with an opaque texture rather than blurring or sampling the screenshot. The three levels change the appearance, not the coverage or opacity.
 
 Neither style uses the covered pixels to generate its pattern. This change does not affect images already exported. If you previously used source-image blur or pixelation, reapply a cover to the original before sharing. Blur and ordinary pixelation that use the original pixels can still reveal text. [PoPETs research](https://petsymposium.org/popets/2016/popets-2016-0047.php)

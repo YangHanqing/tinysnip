@@ -54,8 +54,12 @@ final class ProtectedRedactionOutputTests: XCTestCase {
     func testMixedOverlappingAndNearbyCoversIgnoreProtectedPixels() throws {
         let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
         let protectedPixels = nativeCoverage(in: fixture)
-        let a = try makeInput(fixture, protectedPixels: protectedPixels, useBrightSecret: false)
-        let b = try makeInput(fixture, protectedPixels: protectedPixels, useBrightSecret: true)
+        let grid = PrivacyRedactionGrid(displaySize: displaySize, imagePixelSize: fixture.size)
+        let additional = try [overlappingGlass, nearbyGlass].map { try XCTUnwrap(grid.pixelsCovering($0)) }
+        let a = try makeInput(fixture, protectedPixels: protectedPixels, useBrightSecret: false,
+                              additionalProtected: additional)
+        let b = try makeInput(fixture, protectedPixels: protectedPixels, useBrightSecret: true,
+                              additionalProtected: additional)
         let crop = DisplayGeometry.localRectToPixelRect(selection, displaySize: displaySize, imagePixelSize: fixture.size)
         let cropLocalProtected = protectedPixels.intersection(crop).offsetBy(dx: -crop.minX, dy: -crop.minY)
         for mosaicLevel in RedactLevel.allCases {
@@ -80,6 +84,37 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         }
     }
 
+    func testMosaicFollowsLightDarkAndTintedSurroundsWithoutUsingMaskedPixels() throws {
+        let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
+        let pixels = nativeCoverage(in: fixture)
+        let crop = DisplayGeometry.localRectToPixelRect(selection, displaySize: displaySize, imagePixelSize: fixture.size)
+        let annotations = [Annotation(kind: .redact(style: .mosaic, level: .heavy, rect: protected))]
+        let backgrounds: [(UInt8, UInt8, UInt8)] = [(255, 255, 255), (22, 26, 30), (184, 218, 244)]
+        for background in backgrounds {
+            let a = try makeInput(fixture, protectedPixels: pixels, useBrightSecret: false, background: background)
+            let b = try makeInput(fixture, protectedPixels: pixels, useBrightSecret: true, background: background)
+            let cover = try Raster(composite(a, fixture: fixture, annotations: annotations))
+            XCTAssertEqual(cover, try Raster(composite(b, fixture: fixture, annotations: annotations)))
+            let x = Int(pixels.midX - crop.minX), y = Int(pixels.midY - crop.minY)
+            let rgba = cover.rgba(x: x, y: y)
+            XCTAssertEqual(rgba[3], 255)
+            for (value, expected) in zip(rgba.prefix(3), [background.0, background.1, background.2]) {
+                XCTAssertLessThan(abs(Int(value) - Int(expected)), 26)
+            }
+        }
+    }
+
+    func testWholeCropMosaicCannotTakeColorFromOutsideExport() throws {
+        let fixture = NativeSize(width: 80, height: 62, backingScale: 2)
+        let crop = DisplayGeometry.localRectToPixelRect(selection, displaySize: displaySize, imagePixelSize: fixture.size)
+        let a = try makeInput(fixture, protectedPixels: crop, useBrightSecret: false, background: (255, 255, 255))
+        let b = try makeInput(fixture, protectedPixels: crop, useBrightSecret: true, background: (12, 16, 20))
+        let full = [Annotation(kind: .redact(style: .mosaic, rect: selection))]
+        let first = try Raster(composite(a, fixture: fixture, annotations: full))
+        XCTAssertEqual(first, try Raster(composite(b, fixture: fixture, annotations: full)))
+        assertOpaque(first, at: CGRect(origin: .zero, size: crop.size), label: "No pixels available to sample")
+    }
+
     func testFrostedGlassNeverPaintsOutsideOutwardNativeCoverage() throws {
         let fixture = NativeSize(width: 64, height: 62, backingScale: 2)
         let protectedPixels = nativeCoverage(in: fixture)
@@ -102,7 +137,8 @@ final class ProtectedRedactionOutputTests: XCTestCase {
 
     func testProtectedTextureIsAlignedBetweenFullImageAndFractionalCrop() throws {
         let fixture = NativeSize(width: 64, height: 62, backingScale: 2)
-        let input = try makeInput(fixture, protectedPixels: nativeCoverage(in: fixture), useBrightSecret: true)
+        let input = try makeInput(fixture, protectedPixels: nativeCoverage(in: fixture), useBrightSecret: true,
+                                  background: (246, 234, 215))
         let crop = DisplayGeometry.localRectToPixelRect(selection, displaySize: displaySize, imagePixelSize: fixture.size)
         let annotations = [
             Annotation(kind: .redact(style: .mosaic, level: .medium, rect: protected)),
@@ -144,7 +180,8 @@ final class ProtectedRedactionOutputTests: XCTestCase {
                     AnnotationRenderer.clipToExportSelection(
                         selectionRect: selection, in: preview, displaySize: size, imagePixelSize: fixture.size
                     )
-                    AnnotationRenderer.drawAnnotations(annotations, in: preview, displaySize: size, imagePixelSize: fixture.size)
+                    AnnotationRenderer.drawAnnotations(annotations, in: preview, displaySize: size,
+                                                       baseImage: source, visiblePixels: crop)
                     let previewCrop = try XCTUnwrap(preview.makeImage()?.cropping(to: crop))
                     let exported = try XCTUnwrap(AnnotationRenderer.renderCompositeImage(
                         baseImage: source, displaySize: size, selectionRect: selection, annotations: annotations
@@ -226,15 +263,21 @@ final class ProtectedRedactionOutputTests: XCTestCase {
         return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 
-    private func makeInput(_ fixture: NativeSize, protectedPixels: CGRect, useBrightSecret: Bool) throws -> CGImage {
+    private func makeInput(
+        _ fixture: NativeSize, protectedPixels: CGRect, useBrightSecret: Bool,
+        background: (UInt8, UInt8, UInt8)? = nil, additionalProtected: [CGRect] = []
+    ) throws -> CGImage {
         var bytes: [UInt8] = []
         bytes.reserveCapacity(fixture.width * fixture.height * 4)
         for y in 0..<fixture.height {
             for x in 0..<fixture.width {
-                if protectedPixels.contains(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)) {
+                let point = CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)
+                if protectedPixels.contains(point) || additionalProtected.contains(where: { $0.contains(point) }) {
                     // Distinct colors and alpha so either residual image data or a
                     // translucent cover changes the final delivered raster.
                     bytes += useBrightSecret ? [252, 235, 8, 255] : [0, 8, 46, 128]
+                } else if let background {
+                    bytes += [background.0, background.1, background.2, 255]
                 } else if (x / 3 + y / 7).isMultiple(of: 2) {
                     bytes += [20, 42, 67, 255]
                 } else {
