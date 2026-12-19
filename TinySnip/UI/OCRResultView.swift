@@ -6,108 +6,90 @@ struct OCRResultView: View {
     @Bindable var viewModel: OCRResultViewModel
     let currentScreen: () -> NSScreen?
 
-    private var isTranslationMode: Bool { viewModel.mode == .translate }
-
     var body: some View {
-        VStack(spacing: 0) {
-            if isTranslationMode {
+        VStack(spacing: 12) {
+            VStack(spacing: 0) {
+                HStack {
+                    Label("原文", systemImage: "square.and.pencil")
+                    Text("\(viewModel.sourceText.count) 字符")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("复制并关闭") { copySource() }
+                        .font(.callout)
+                        .help("⌘↩")
+                        .disabled(!viewModel.hasSourceText)
+                    copyButton(viewModel.sourceText, isSource: true)
+                }
+                .paneHeader()
+                MacTextView(
+                    text: $viewModel.sourceText,
+                    isEditable: true,
+                    sessionID: viewModel.sessionID,
+                    onReturn: viewModel.translate,
+                    onCommandReturn: copySource,
+                    onEscape: OCRResultWindowController.shared.dismiss
+                )
+                .frame(maxHeight: .infinity)
+                Divider()
                 translationControls
-                Divider()
             }
+            .pane()
 
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    if isTranslationMode {
-                        paneTitle("原文")
-                    }
-                    MacTextView(
-                        text: $viewModel.sourceText,
-                        isEditable: true,
-                        sessionID: viewModel.sessionID,
-                        onCommandReturn: copyAndClose,
-                        onEscape: OCRResultWindowController.shared.dismiss
-                    )
-                    .frame(maxHeight: .infinity)
+            if viewModel.showsTranslations {
+                if OCRResultViewModel.supportsSystemTranslation {
+                    result(isAI: false)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .textBackgroundColor))
-
-                if isTranslationMode {
-                    Divider()
-                    VStack(spacing: 0) {
-                        paneTitle("译文")
-                        translationResult
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(nsColor: .textBackgroundColor))
-                }
+                result(isAI: true)
             }
-
             if let error = viewModel.clipboardError {
-                Divider()
                 Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
             }
-
-            Divider()
-            footer
         }
-        .frame(minWidth: 700, minHeight: 360)
+        .padding(14)
         .background(Color(nsColor: .windowBackgroundColor))
         .background(systemTranslationHost)
         .preferredColorScheme(AppSettings.shared.appearance.colorScheme)
     }
 
     private var translationControls: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             languagePicker("源语言", selection: $viewModel.sourceLanguage)
-            Button {
-                viewModel.swapLanguages()
-            } label: {
+            Button(action: viewModel.swapLanguages) {
                 Label("交换源语言与目标语言", systemImage: "arrow.left.arrow.right")
                     .labelStyle(.iconOnly)
             }
+            .buttonStyle(.borderless)
             .help("交换源语言与目标语言")
             .disabled(viewModel.sourceLanguage == viewModel.targetLanguage)
-
             languagePicker("目标语言", selection: $viewModel.targetLanguage)
-            Spacer(minLength: 12)
-
-            if OCRResultViewModel.supportsSystemTranslation {
-                Picker("翻译方式", selection: Binding(
-                    get: { viewModel.activeProvider },
-                    set: { viewModel.selectProvider($0) }
-                )) {
-                    ForEach(TranslationProvider.allCases) { provider in
-                        Text(provider.title).tag(provider)
-                    }
+            Spacer(minLength: 0)
+            Toggle("合并换行", isOn: Binding(
+                get: { viewModel.mergeLineBreaks },
+                set: {
+                    viewModel.mergeLineBreaks = $0
+                    viewModel.translationOptionsChanged()
                 }
-                .labelsHidden()
-                .fixedSize()
-            } else {
-                Text(TranslationProvider.ai.title)
-                    .foregroundStyle(.secondary)
-            }
-
-            if viewModel.activeProvider == .ai && viewModel.isAITranslating {
-                Button("停止", action: viewModel.cancelAITranslation)
-            } else {
-                Button(action: viewModel.translate) {
-                    if viewModel.canCopyActiveTranslation {
-                        Text("重新翻译")
-                    } else {
-                        Text(String(localized: "ocr.translate.action", defaultValue: "翻译"))
-                    }
+            ))
+            .toggleStyle(.checkbox)
+            .fixedSize()
+            .help("自动合并同一段落内的 OCR 视觉换行，提升长句翻译连贯性")
+            Button(action: viewModel.translate) {
+                HStack(spacing: 6) {
+                    Image(systemName: "character.bubble")
+                    Image(systemName: "return").font(.caption)
                 }
-                .disabled(!viewModel.hasSourceText || viewModel.isActiveTranslationRunning)
+                .padding(.horizontal, 4)
+                .accessibilityLabel("翻译")
             }
+            .buttonStyle(.borderedProminent)
+            .help(AppSettings.shared.hasAIEndpointAndModel
+                  ? "回车翻译并将原文发送到配置的 AI 接口，Shift + 回车换行"
+                  : "回车翻译，Shift + 回车换行")
+            .disabled(!viewModel.hasSourceText || viewModel.isTranslating)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
 
@@ -125,119 +107,90 @@ struct OCRResultView: View {
         }
         .labelsHidden()
         .help(label)
-        .frame(width: 152)
+        .frame(maxWidth: 138, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func paneTitle(_ title: LocalizedStringKey) -> some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .accessibilityAddTraits(.isHeader)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-    }
-
-    @ViewBuilder
-    private var translationResult: some View {
-        if !viewModel.activeTranslatedText.isEmpty {
-            VStack(spacing: 0) {
-                MacTextView(
-                    text: .constant(viewModel.activeTranslatedText),
-                    isEditable: false,
-                    onCommandReturn: copyAndClose,
-                    onEscape: OCRResultWindowController.shared.dismiss
-                )
-                if viewModel.isActiveTranslationRunning {
-                    progress
-                        .padding(10)
+    private func result(isAI: Bool) -> some View {
+        let text = isAI ? viewModel.aiTranslatedText : viewModel.systemTranslatedText
+        let running = isAI ? viewModel.isAITranslating : viewModel.isSystemTranslating
+        let error = isAI ? viewModel.aiErrorMessage : viewModel.systemErrorMessage
+        let retry = isAI ? viewModel.triggerAITranslation : viewModel.runSystemTranslation
+        let title: LocalizedStringKey = isAI ? "AI 翻译" : "系统翻译"
+        return VStack(spacing: 0) {
+            HStack {
+                Label {
+                    Text(title)
+                } icon: {
+                    Image(systemName: isAI ? "sparkles" : "globe")
+                        .foregroundStyle(isAI ? Color.indigo : Color.teal)
                 }
-            }
-        } else if viewModel.isActiveTranslationRunning {
-            progress
-        } else if viewModel.activeProvider == .ai && viewModel.showAIConfigPrompt {
-            VStack(spacing: 10) {
-                Text("配置 AI 翻译")
-                    .font(.headline)
-                Text("在翻译设置中填写接口地址和模型。远程接口还需要 API Key。")
-                    .foregroundStyle(.secondary)
-                Button("打开翻译设置…") {
-                    AppDelegate.openSettings(.translation)
-                }
-            }
-            .multilineTextAlignment(.center)
-            .padding(20)
-        } else if let error = viewModel.activeTranslationError {
-            VStack(spacing: 10) {
-                Label("翻译失败", systemImage: "exclamationmark.triangle")
-                    .font(.headline)
-                Text(error)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                Button("重试", action: viewModel.translate)
-            }
-            .multilineTextAlignment(.center)
-            .padding(20)
-        } else {
-            Text(viewModel.activeProvider == .ai
-                 ? "点击“翻译”会将原文发送到你配置的 AI 接口。"
-                 : "点击“翻译”以查看译文。")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(20)
-        }
-    }
-
-    private var progress: some View {
-        HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-            Text("正在翻译…")
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var footer: some View {
-        HStack(spacing: 10) {
-            if isTranslationMode {
-                Toggle("合并换行", isOn: Binding(
-                    get: { viewModel.mergeLineBreaks },
-                    set: {
-                        viewModel.mergeLineBreaks = $0
-                        viewModel.translationOptionsChanged()
+                Spacer()
+                if running {
+                    ProgressView().controlSize(.small).accessibilityLabel("正在翻译…")
+                    if isAI {
+                        Button("停止", action: viewModel.cancelAITranslation)
                     }
-                ))
-                .toggleStyle(.checkbox)
-                .help("自动合并同一段落内的 OCR 视觉换行，提升长句翻译连贯性")
-            } else {
-                Text("\(viewModel.sourceText.count) 字符")
-                    .monospacedDigit()
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            if isTranslationMode {
-                Button("复制原文") {
-                    viewModel.copySourceText(screen: currentScreen())
+                } else if !text.isEmpty {
+                    copyButton(text, isSource: false)
                 }
-                .disabled(!viewModel.hasSourceText)
             }
-
-            Button(isTranslationMode ? "复制译文并关闭" : "复制并关闭", action: copyAndClose)
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.return, modifiers: .command)
-                .help("⌘↩")
-                .disabled(isTranslationMode ? !viewModel.canCopyActiveTranslation : !viewModel.hasSourceText)
+            .paneHeader()
+            Group {
+                if !text.isEmpty {
+                    MacTextView(
+                        text: .constant(text),
+                        isEditable: false,
+                        onReturn: viewModel.translate,
+                        onCommandReturn: {
+                            if !running {
+                                viewModel.copy(text, isSource: false, closeAfter: true, screen: currentScreen())
+                            }
+                        },
+                        onEscape: OCRResultWindowController.shared.dismiss
+                    )
+                } else if running {
+                    Text("正在翻译…")
+                } else if isAI && viewModel.showAIConfigPrompt {
+                    VStack(spacing: 10) {
+                        Text("在翻译设置中填写接口地址和模型。远程接口还需要 API Key。")
+                        Button("打开翻译设置…") { AppDelegate.openSettings(.translation) }
+                    }
+                } else if let error {
+                    VStack(spacing: 8) {
+                        ScrollView {
+                            Text(error).textSelection(.enabled)
+                        }
+                        Button("重试", action: retry)
+                    }
+                } else {
+                    Button("翻译", action: retry)
+                        .disabled(!viewModel.hasSourceText)
+                }
+            }
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, text.isEmpty ? 14 : 0)
+            .padding(.bottom, 8)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .pane()
     }
 
-    private func copyAndClose() {
-        viewModel.handleCommandReturn(screen: currentScreen())
+    private func copyButton(_ text: String, isSource: Bool) -> some View {
+        Button {
+            viewModel.copy(text, isSource: isSource, closeAfter: false, screen: currentScreen())
+        } label: {
+            Label(isSource ? "复制原文" : "复制译文", systemImage: "doc.on.doc")
+                .labelStyle(.iconOnly)
+        }
+        .buttonStyle(.borderless)
+        .help(isSource ? "复制原文" : "复制译文")
+        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    private func copySource() {
+        viewModel.copy(viewModel.sourceText, isSource: true, closeAfter: true, screen: currentScreen())
     }
 
     @ViewBuilder
@@ -248,22 +201,20 @@ struct OCRResultView: View {
     }
 }
 
-struct OCRResultModePicker: View {
-    @Bindable var viewModel: OCRResultViewModel
+private extension View {
+    func paneHeader() -> some View {
+        font(.body.weight(.semibold))
+            .buttonStyle(.borderless)
+            .frame(height: 22)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+    }
 
-    var body: some View {
-        Picker("模式", selection: Binding(
-            get: { viewModel.mode },
-            set: { viewModel.switchMode(to: $0) }
-        )) {
-            ForEach(OCRResultMode.allCases) { mode in
-                Text(mode.title).tag(mode)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .padding(.horizontal, 6)
-        .preferredColorScheme(AppSettings.shared.appearance.colorScheme)
+    func pane() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .textBackgroundColor), in: shape)
+            .overlay(shape.strokeBorder(.primary.opacity(0.1)))
     }
 }
 
@@ -273,6 +224,7 @@ private struct MacTextView: NSViewRepresentable {
     @Binding var text: String
     let isEditable: Bool
     var sessionID: UUID?
+    let onReturn: () -> Void
     let onCommandReturn: () -> Void
     let onEscape: () -> Void
 
@@ -300,7 +252,7 @@ private struct MacTextView: NSViewRepresentable {
         textView.isAutomaticTextReplacementEnabled = false
         textView.drawsBackground = false
         textView.textColor = .labelColor
-        textView.font = .systemFont(ofSize: NSFont.systemFontSize)
+        textView.font = .systemFont(ofSize: 15)
         textView.setAccessibilityLabel(String(localized: isEditable ? "原文" : "译文"))
         textView.textContainerInset = NSSize(width: 11, height: 10)
         textView.isVerticallyResizable = true
@@ -308,6 +260,7 @@ private struct MacTextView: NSViewRepresentable {
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        textView.onReturn = onReturn
         textView.onCommandReturn = onCommandReturn
         textView.onEscape = onEscape
         textView.string = text
@@ -320,6 +273,7 @@ private struct MacTextView: NSViewRepresentable {
         let beganSession = context.coordinator.parent.sessionID != sessionID
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? ResultNSTextView else { return }
+        textView.onReturn = onReturn
         textView.onCommandReturn = onCommandReturn
         textView.onEscape = onEscape
         if beganSession {
@@ -357,7 +311,8 @@ private struct MacTextView: NSViewRepresentable {
     }
 }
 
-private final class ResultNSTextView: NSTextView {
+final class ResultNSTextView: NSTextView {
+    var onReturn: (() -> Void)?
     var onCommandReturn: (() -> Void)?
     var onEscape: (() -> Void)?
 
@@ -379,10 +334,20 @@ private final class ResultNSTextView: NSTextView {
             onEscape?()
             return
         }
-        if (keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter),
-           event.modifierFlags.contains(.command) {
-            onCommandReturn?()
-            return
+        if keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter {
+            let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            if modifiers == .command {
+                onCommandReturn?()
+                return
+            }
+            if modifiers.isEmpty {
+                if !event.isARepeat { onReturn?() }
+                return
+            }
+            if modifiers == .shift && isEditable {
+                insertNewline(nil)
+                return
+            }
         }
         super.keyDown(with: event)
     }
