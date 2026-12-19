@@ -40,6 +40,28 @@ final class TranslationAndResultTests: XCTestCase {
         }
     }
 
+    func testAIRequestTimingRejectsStaleCallbacksAndFormatsMonotonicDuration() {
+        var timing = AITranslationTiming()
+        let first = UUID(), second = UUID()
+        let initial = ContinuousClock.now
+        timing.begin(first)
+        XCTAssertNil(timing.model) // A Keychain wait is not an attempted send.
+        timing.start(first, model: "first-model", at: initial)
+        timing.begin(second)
+        timing.finish(first, at: initial.advanced(by: .seconds(6)))
+        timing.start(first, model: "stale-model", at: initial)
+        XCTAssertNil(timing.model)
+        XCTAssertNil(timing.duration)
+        timing.start(second, model: "actual-model", at: initial)
+        timing.finish(second, at: initial.advanced(by: .milliseconds(3200)))
+        XCTAssertEqual(timing.model, "actual-model")
+        XCTAssertEqual(timing.duration, .milliseconds(3200))
+        XCTAssertEqual(AITranslationTiming.elapsedLabel(.milliseconds(3200), locale: Locale(identifier: "en_US")), "3.2 s")
+        XCTAssertEqual(AITranslationTiming.elapsedLabel(.milliseconds(3200), locale: Locale(identifier: "fr_FR")), "3,2 s")
+        timing.finish(second, at: initial.advanced(by: .seconds(9)))
+        XCTAssertEqual(timing.duration, .milliseconds(3200))
+    }
+
     override func tearDown() {
         MockURLProtocol.reset()
         super.tearDown()
@@ -250,7 +272,9 @@ final class TranslationAndResultTests: XCTestCase {
         data: [DONE]
 
         """
+        let requestModel = OSAllocatedUnfairLock(initialState: String?.none)
         let session = makeMockSession { request in
+            XCTAssertEqual(requestModel.withLock { $0 }, "deepseek-r1")
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!
             return (response, Data(sse.utf8))
         }
@@ -260,12 +284,12 @@ final class TranslationAndResultTests: XCTestCase {
             text: "Hello, world!",
             source: "en",
             target: "zh-Hans",
-            config: AITranslationConfig(endpoint: "https://api.example.com/v1", model: "deepseek-r1"),
+            config: AITranslationConfig(endpoint: "https://api.example.com/v1", model: "  deepseek-r1  "),
             apiKey: "sk-test",
-            session: session
-        ) { partial in
-            partials.withLock { $0.append(partial) }
-        }
+            session: session,
+            onRequestStart: { model in requestModel.withLock { $0 = model } },
+            onPartial: { partial in partials.withLock { $0.append(partial) } }
+        )
 
         XCTAssertEqual(result, "你好，世界！")
         let emitted = partials.withLock { $0 }

@@ -178,6 +178,7 @@ enum AITranslationService {
         config: AITranslationConfig,
         apiKey: String,
         session suppliedSession: URLSession? = nil,
+        onRequestStart: (@MainActor @Sendable (String) throws -> Void)? = nil,
         onPartial: (@MainActor @Sendable (String) -> Void)? = nil
     ) async throws -> String {
         let request = try buildRequest(
@@ -198,6 +199,9 @@ enum AITranslationService {
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
+            try Task.checkCancellation()
+            try await onRequestStart?(config.model.trimmingCharacters(in: .whitespacesAndNewlines))
+            try Task.checkCancellation()
             (bytes, response) = try await session.bytes(for: request)
         } catch let error as URLError where error.code == .timedOut {
             throw AITranslationError.timeout
