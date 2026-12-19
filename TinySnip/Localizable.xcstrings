@@ -1,34 +1,18 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    "毛玻璃遮盖": {
+    "马赛克或毛玻璃": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frosted Glass Cover"
+            "value": "Mosaic or frosted glass"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "毛玻璃遮蓋"
-          }
-        }
-      }
-    },
-    "马赛克或毛玻璃遮盖": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mosaic or frosted glass cover"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "馬賽克或毛玻璃遮蓋"
+            "value": "馬賽克或毛玻璃"
           }
         }
       }
@@ -129,18 +113,18 @@
         }
       }
     },
-    "仅处理文字": {
+    "仅遮盖文字": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recognized text only"
+            "value": "Cover text only"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "僅處理文字"
+            "value": "僅遮蓋文字"
           }
         }
       }
@@ -2422,7 +2406,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frosted Blur"
+            "value": "Frosted Glass"
           }
         },
         "zh-Hant": {
