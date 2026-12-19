@@ -222,7 +222,11 @@ final class OCRResultViewModel {
         aiTranslatedText = ""
 
         aiTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
+            guard self.aiTranslationEnabled else {
+                self.translationAvailabilityChanged()
+                return
+            }
             do {
                 let apiKey = try await TranslationKeychain.readInBackground(endpoint: keychainAccount)
                 try Task.checkCancellation()

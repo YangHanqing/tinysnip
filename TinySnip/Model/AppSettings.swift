@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Carbon.HIToolbox
 import Observation
 
@@ -66,15 +67,21 @@ final class AppSettings {
     enum AIKeyStatus: String { case unknown, saved, removed }
 
     func aiKeyStatus(for account: String) -> AIKeyStatus {
-        AIKeyStatus(rawValue: aiKeyStatuses[account] ?? "") ?? .unknown
+        AIKeyStatus(rawValue: aiKeyStatuses[keyStatusID(for: account)] ?? "") ?? .unknown
     }
 
     func recordAIKeyStatus(_ status: AIKeyStatus, for account: String) {
-        aiKeyStatuses[account] = status.rawValue
+        aiKeyStatuses[keyStatusID(for: account)] = status.rawValue
+    }
+
+    // Only keep a status identifier, not a second plaintext copy of the
+    // endpoint (whose query can itself contain credentials).
+    private func keyStatusID(for account: String) -> String {
+        SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private var aiKeyStatuses: [String: String] {
-        didSet { defaults?.set(aiKeyStatuses, forKey: "aiKeyStatuses") }
+        didSet { defaults?.set(aiKeyStatuses, forKey: Keys.aiKeyStatuses) }
     }
 
     var aiTranslationEnabled: Bool {
@@ -109,7 +116,7 @@ final class AppSettings {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
-        aiKeyStatuses = defaults?.dictionary(forKey: "aiKeyStatuses") as? [String: String] ?? [:]
+        aiKeyStatuses = defaults?.dictionary(forKey: Keys.aiKeyStatuses) as? [String: String] ?? [:]
         showMenuBarIcon = defaults?.object(forKey: Keys.showMenuBarIcon) as? Bool ?? (defaults != nil)
         appearance = defaults?.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .system
         checkForUpdates = defaults?.object(forKey: Keys.checkForUpdates) as? Bool ?? (defaults != nil)
@@ -130,6 +137,7 @@ final class AppSettings {
         static let redactStyle = "redactStyle"
         static let redactLevel = "redactLevel"
         static let redactTextOnly = "redactTextOnly"
+        static let aiKeyStatuses = "aiKeyStatuses"
         static let aiTranslationEnabled = "aiTranslationEnabled"
         static let aiTranslationEndpoint = "aiTranslationEndpoint"
         static let aiTranslationModel = "aiTranslationModel"

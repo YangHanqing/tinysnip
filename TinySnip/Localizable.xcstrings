@@ -1,6 +1,54 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "启用 AI 翻译": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable AI Translation"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用 AI 翻譯"
+          }
+        }
+      }
+    },
+    "可填服务地址（根地址或 /v1），也可填完整的 Chat Completions 接口。若服务使用自定义路径，请填完整接口。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a server base URL (root or /v1), or the full Chat Completions endpoint. For a custom path, enter the full endpoint."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可填服務位址（根位址或 /v1），也可填完整的 Chat Completions 端點。若服務使用自訂路徑，請填完整端點。"
+          }
+        }
+      }
+    },
+    "系统翻译需要 macOS 15 或更高版本。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Translation requires macOS 15 or later."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統翻譯需要 macOS 15 或更新版本。"
+          }
+        }
+      }
+    },
     "新的 API Key": {
       "localizations": {
         "en": {

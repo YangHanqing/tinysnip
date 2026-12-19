@@ -259,19 +259,24 @@ struct SettingsView: View {
                 if #available(macOS 15.0, *) {
                     note("在本机处理文字。首次使用某种语言时，macOS 可能需要下载语言包。")
                 } else {
-                    note("系统翻译需要 macOS 15 或更高版本。你也可以配置 AI 翻译。")
+                    note(settings.aiTranslationEnabled
+                         ? "系统翻译需要 macOS 15 或更高版本。你也可以配置 AI 翻译。"
+                         : "系统翻译需要 macOS 15 或更高版本。")
                 }
             }
 
             Section("AI 翻译") {
                 Toggle("启用 AI 翻译", isOn: $settings.aiTranslationEnabled)
-                TextField("接口地址", text: $settings.aiTranslationEndpoint, prompt: Text(verbatim: "https://api.openai.com/v1"))
-                    .textFieldStyle(.roundedBorder)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(1)
-                    .frame(width: 255, alignment: .leading)
-                    .focused($focusedField, equals: .endpoint)
-                    .onSubmit { focusedField = .model }
+                LabeledContent("接口地址") {
+                    TextField("接口地址", text: $settings.aiTranslationEndpoint, prompt: Text(verbatim: "https://api.openai.com/v1"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(1)
+                        .frame(width: 255, alignment: .leading)
+                        .focused($focusedField, equals: .endpoint)
+                        .onSubmit { focusedField = .model }
+                }
                 note("可填服务地址（根地址或 /v1），也可填完整的 Chat Completions 接口。若服务使用自定义路径，请填完整接口。")
                 TextField("模型", text: $settings.aiTranslationModel, prompt: Text(verbatim: "gpt-4o-mini"))
                     .textFieldStyle(.roundedBorder)
@@ -403,6 +408,7 @@ struct SettingsView: View {
                 connectionTestTask = nil
             }
             do {
+                guard settings.aiTranslationEnabled, !Task.isCancelled else { return }
                 let key = try await TranslationKeychain.readInBackground(endpoint: account)
                 try Task.checkCancellation()
                 guard settings.aiTranslationEnabled, keyAccount == account,

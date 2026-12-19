@@ -26,7 +26,7 @@ struct OCRResultView: View {
                     text: $viewModel.sourceText,
                     isEditable: true,
                     sessionID: viewModel.sessionID,
-                    onReturn: viewModel.translate,
+                    onReturn: sourceReturnHandler,
                     onCommandReturn: copySource,
                     onEscape: OCRResultWindowController.shared.dismiss
                 )
@@ -63,6 +63,11 @@ struct OCRResultView: View {
         .background(systemTranslationHost)
         .onChange(of: viewModel.aiTranslationEnabled) { viewModel.translationAvailabilityChanged() }
         .preferredColorScheme(AppSettings.shared.appearance.colorScheme)
+    }
+
+    private var sourceReturnHandler: (() -> Void)? {
+        guard viewModel.canTranslate else { return nil }
+        return { viewModel.translate() }
     }
 
     private var translationControls: some View {
@@ -237,7 +242,7 @@ private struct MacTextView: NSViewRepresentable {
     @Binding var text: String
     let isEditable: Bool
     var sessionID: UUID?
-    let onReturn: () -> Void
+    let onReturn: (() -> Void)?
     let onCommandReturn: () -> Void
     let onEscape: () -> Void
 
@@ -353,8 +358,8 @@ final class ResultNSTextView: NSTextView {
                 onCommandReturn?()
                 return
             }
-            if modifiers.isEmpty {
-                if !event.isARepeat { onReturn?() }
+            if modifiers.isEmpty, let onReturn {
+                if !event.isARepeat { onReturn() }
                 return
             }
             if modifiers == .shift && isEditable {
