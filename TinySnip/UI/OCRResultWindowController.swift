@@ -47,6 +47,7 @@ final class OCRResultViewModel {
     init(settings: AppSettings? = nil) { self.settings = settings ?? .shared }
 
     var aiTranslationEnabled: Bool { settings.aiTranslationEnabled }
+    var aiThinkingMode: AIThinkingMode { settings.aiThinkingMode }
     var canTranslate: Bool { Self.supportsSystemTranslation || aiTranslationEnabled }
     var sendsTextToAI: Bool { aiTranslationEnabled && settings.hasAIEndpointAndModel }
 
@@ -55,6 +56,7 @@ final class OCRResultViewModel {
         cancelAITranslation()
         aiTiming = AITranslationTiming()
         aiTranslatedText = ""
+        isAIThinking = false
         aiErrorMessage = nil
         showAIConfigPrompt = false
     }
@@ -83,6 +85,7 @@ final class OCRResultViewModel {
     private(set) var aiTiming = AITranslationTiming()
     var aiTranslatedText: String = ""
     var isAITranslating: Bool = false
+    var isAIThinking: Bool = false
     var aiErrorMessage: String?
     var showAIConfigPrompt: Bool = false
 
@@ -185,6 +188,7 @@ final class OCRResultViewModel {
         systemTranslatedText = ""
         systemErrorMessage = nil
         aiTranslatedText = ""
+        isAIThinking = false
         aiErrorMessage = nil
         showAIConfigPrompt = false
         clipboardError = nil
@@ -246,7 +250,8 @@ final class OCRResultViewModel {
 
         let config = AITranslationConfig(
             endpoint: settings.aiTranslationEndpoint,
-            model: settings.aiTranslationModel
+            model: settings.aiTranslationModel,
+            thinkingMode: settings.aiThinkingMode
         )
         let keychainAccount = settings.aiKeychainAccount
         let isLocalhost = settings.isLocalhostAIEndpoint
@@ -258,6 +263,7 @@ final class OCRResultViewModel {
         let id = UUID()
         aiTiming.begin(id)
         isAITranslating = true
+        isAIThinking = false
         aiTranslatedText = ""
 
         aiTask = Task { @MainActor [weak self] in
@@ -278,6 +284,7 @@ final class OCRResultViewModel {
                 if !isLocalhost, apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     self.aiTiming.finish(id)
                     self.isAITranslating = false
+                    self.isAIThinking = false
                     self.showAIConfigPrompt = true
                     return
                 }
@@ -294,8 +301,13 @@ final class OCRResultViewModel {
                         }
                         self.aiTiming.start(id, model: model)
                     },
+                    onThinking: { [weak self] in
+                        guard !Task.isCancelled, let self, self.isAITranslating, self.aiTranslationEnabled, self.aiTiming.attemptID == id else { return }
+                        self.isAIThinking = true
+                    },
                     onPartial: { [weak self] partial in
                         guard !Task.isCancelled, let self, self.isAITranslating, self.aiTranslationEnabled, self.aiTiming.attemptID == id else { return }
+                        self.isAIThinking = false
                         self.aiTranslatedText = partial
                     }
                 )
@@ -307,6 +319,7 @@ final class OCRResultViewModel {
                 self.aiTiming.finish(id)
                 self.aiTranslatedText = finalText
                 self.isAITranslating = false
+                self.isAIThinking = false
                 self.aiErrorMessage = nil
             } catch {
                 guard !Task.isCancelled, self.aiTiming.attemptID == id else { return }
@@ -315,6 +328,7 @@ final class OCRResultViewModel {
                     return
                 }
                 self.isAITranslating = false
+                self.isAIThinking = false
                 self.aiTiming.finish(id)
                 self.aiTranslatedText = ""
                 self.aiErrorMessage = error.localizedDescription
@@ -330,6 +344,7 @@ final class OCRResultViewModel {
         aiTask?.cancel()
         aiTask = nil
         isAITranslating = false
+        isAIThinking = false
     }
 
     func cancelAllTranslations() {

@@ -28,7 +28,7 @@ enum SettingsPage: String, CaseIterable {
     var contentHeight: CGFloat {
         switch self {
         case .general, .capture: 300
-        case .translation: 480
+        case .translation: 550
         case .updates: 220
         }
     }
@@ -188,6 +188,7 @@ struct SettingsView: View {
         }
         .onChange(of: keyAccount) { clearKeyDraft() }
         .onChange(of: settings.aiTranslationModel) { cancelConnectionTest() }
+        .onChange(of: settings.aiThinkingMode) { cancelConnectionTest() }
         .onChange(of: settings.aiTranslationEnabled) {
             if !settings.aiTranslationEnabled { clearKeyDraft() }
         }
@@ -286,6 +287,25 @@ struct SettingsView: View {
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.leading)
                     .focused($focusedField, equals: .model)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 12) {
+                        Text("思考模式")
+                        Spacer(minLength: 8)
+                        Picker("思考模式", selection: $settings.aiThinkingMode) {
+                            ForEach(AIThinkingMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                    }
+                    Text(settings.aiThinkingMode.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .animation(nil, value: settings.aiThinkingMode)
+                }
                 LabeledContent("API Key") {
                     VStack(alignment: .trailing, spacing: 6) {
                         Text(keyStatusLabel)
@@ -326,6 +346,7 @@ struct SettingsView: View {
                         Label(message, systemImage: connectionTestSucceeded ? "checkmark.circle" : "exclamationmark.triangle")
                             .font(.caption)
                             .foregroundStyle(connectionTestSucceeded ? .green : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -404,7 +425,11 @@ struct SettingsView: View {
         connectionTestMessage = nil
         connectionTestSucceeded = false
         isTestingConnection = true
-        let config = AITranslationConfig(endpoint: settings.aiTranslationEndpoint, model: settings.aiTranslationModel)
+        let config = AITranslationConfig(
+            endpoint: settings.aiTranslationEndpoint,
+            model: settings.aiTranslationModel,
+            thinkingMode: settings.aiThinkingMode
+        )
         let needsKey = !settings.isLocalhostAIEndpoint
         connectionTestTask = Task {
             defer {
@@ -416,15 +441,16 @@ struct SettingsView: View {
                 let key = try await TranslationKeychain.readInBackground(endpoint: account)
                 try Task.checkCancellation()
                 guard settings.aiTranslationEnabled, keyAccount == account,
-                      config.model == settings.aiTranslationModel else { return }
+                      config.model == settings.aiTranslationModel,
+                      config.thinkingMode == settings.aiThinkingMode else { return }
                 settings.recordAIKeyStatus(key.isEmpty ? .removed : .saved, for: account)
                 guard !needsKey || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw AITranslationError.missingConfiguration
                 }
-                try await AITranslationService.testConnection(config: config, apiKey: key)
+                let result = try await AITranslationService.testConnection(config: config, apiKey: key)
                 guard !Task.isCancelled else { return }
                 connectionTestSucceeded = true
-                connectionTestMessage = String(localized: "连接成功")
+                connectionTestMessage = result.statusMessage
             } catch {
                 guard !Task.isCancelled else { return }
                 connectionTestMessage = error.localizedDescription

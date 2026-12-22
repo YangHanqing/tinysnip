@@ -19,6 +19,7 @@ final class SettingsAndUpdateTests: XCTestCase {
         XCTAssertFalse(settings.redactTextOnly)
         XCTAssertEqual(settings.aiTranslationEndpoint, "")
         XCTAssertEqual(settings.aiTranslationModel, "")
+        XCTAssertEqual(settings.aiThinkingMode, .followDefault)
         XCTAssertFalse(settings.hasAIEndpointAndModel)
 
         let customShortcut = Shortcut(keyCode: UInt32(kVK_ANSI_4), modifiers: UInt32(cmdKey | shiftKey), keyLabel: "4")
@@ -31,6 +32,7 @@ final class SettingsAndUpdateTests: XCTestCase {
         settings.redactTextOnly = true
         settings.aiTranslationEndpoint = "https://api.example.com/v1"
         settings.aiTranslationModel = "gpt-4o-mini"
+        settings.aiThinkingMode = .minimize
 
         let reloaded = AppSettings(defaults: defaults)
         XCTAssertFalse(reloaded.showMenuBarIcon)
@@ -42,8 +44,12 @@ final class SettingsAndUpdateTests: XCTestCase {
         XCTAssertTrue(reloaded.redactTextOnly)
         XCTAssertEqual(reloaded.aiTranslationEndpoint, "https://api.example.com/v1")
         XCTAssertEqual(reloaded.aiTranslationModel, "gpt-4o-mini")
+        XCTAssertEqual(reloaded.aiThinkingMode, .minimize)
         XCTAssertTrue(reloaded.hasAIEndpointAndModel)
         XCTAssertEqual(reloaded.aiKeychainAccount, "https://api.example.com/v1/chat/completions")
+
+        defaults.set("unknown-mode", forKey: "aiThinkingMode")
+        XCTAssertEqual(AppSettings(defaults: defaults).aiThinkingMode, .followDefault)
     }
 
     func testPrivacyCoverIsDefaultWithoutOverwritingSavedRedactChoices() {

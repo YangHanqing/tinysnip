@@ -171,7 +171,9 @@ struct OCRResultView: View {
                 }
                 Spacer()
                 if running {
-                    ProgressView().controlSize(.small).accessibilityLabel("正在翻译…")
+                    let runningLabel: LocalizedStringKey = isAI && viewModel.isAIThinking ? "模型正在思考…" : "正在翻译…"
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel(runningLabel)
                     if isAI {
                         Button("停止", action: viewModel.cancelAITranslation)
                     }
@@ -194,7 +196,19 @@ struct OCRResultView: View {
                         onEscape: OCRResultWindowController.shared.dismiss
                     )
                 } else if running {
-                    Text("正在翻译…")
+                    if isAI && viewModel.isAIThinking {
+                        VStack(spacing: 6) {
+                            Text("模型正在思考…")
+                            if viewModel.aiThinkingMode == .followDefault {
+                                Text("可在翻译设置中切换为“尽量关闭”以加快返回")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    } else {
+                        Text("正在翻译…")
+                    }
                 } else if isAI && viewModel.showAIConfigPrompt {
                     VStack(spacing: 10) {
                         Text("在翻译设置中填写接口地址和模型。远程接口还需要 API Key。")

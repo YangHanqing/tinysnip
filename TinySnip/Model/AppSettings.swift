@@ -99,6 +99,9 @@ final class AppSettings {
     var aiTranslationModel: String {
         didSet { defaults?.set(aiTranslationModel, forKey: Keys.aiTranslationModel) }
     }
+    var aiThinkingMode: AIThinkingMode {
+        didSet { defaults?.set(aiThinkingMode.rawValue, forKey: Keys.aiThinkingMode) }
+    }
 
     var hasAIEndpointAndModel: Bool {
         !aiTranslationEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -133,6 +136,8 @@ final class AppSettings {
         aiTranslationEnabled = defaults?.object(forKey: Keys.aiTranslationEnabled) as? Bool ?? true
         aiTranslationEndpoint = defaults?.string(forKey: Keys.aiTranslationEndpoint) ?? ""
         aiTranslationModel = defaults?.string(forKey: Keys.aiTranslationModel) ?? ""
+        aiThinkingMode = defaults?.string(forKey: Keys.aiThinkingMode)
+            .flatMap(AIThinkingMode.init(rawValue:)) ?? .followDefault
     }
 
     private enum Keys {
@@ -147,5 +152,6 @@ final class AppSettings {
         static let aiTranslationEnabled = "aiTranslationEnabled"
         static let aiTranslationEndpoint = "aiTranslationEndpoint"
         static let aiTranslationModel = "aiTranslationModel"
+        static let aiThinkingMode = "aiThinkingMode"
     }
 }

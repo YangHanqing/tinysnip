@@ -86,6 +86,7 @@ final class TranslationAndResultTests: XCTestCase {
 
     override func tearDown() {
         MockURLProtocol.reset()
+        AITranslationService.resetThinkingStrategyCache()
         super.tearDown()
     }
 
@@ -399,14 +400,270 @@ final class TranslationAndResultTests: XCTestCase {
             return (response, Data(payload.utf8))
         }
 
-        try await AITranslationService.testConnection(
+        let result = try await AITranslationService.testConnection(
             config: AITranslationConfig(endpoint: "https://api.example.com/v1", model: "gpt-4o-mini"),
             apiKey: "sk-test",
             session: session
         )
+        XCTAssertEqual(result.thinkingOutcome, .followDefault)
+    }
+
+    func testFollowDefaultOmitsThinkingParameters() throws {
+        let config = AITranslationConfig(endpoint: "https://api.example.com/v1", model: "gpt-5.4")
+        let req = try AITranslationService.buildRequest(
+            text: "Hello",
+            source: "en",
+            target: "zh-Hans",
+            config: config,
+            apiKey: "sk-test",
+            stream: true
+        )
+        let json = try XCTUnwrap(Self.requestBodyJSON(req))
+        XCTAssertNil(json["reasoning_effort"])
+        XCTAssertNil(json["thinking"])
+        XCTAssertNil(json["enable_thinking"])
+    }
+
+    func testMinimizeModeFallsBackFromNoneToLowAndCachesWinningStrategy() async throws {
+        let seenEfforts = OSAllocatedUnfairLock(initialState: [String?]())
+        let session = makeMockSession { request in
+            let effort = Self.requestBodyJSON(request)?["reasoning_effort"] as? String
+            seenEfforts.withLock { $0.append(effort) }
+            if effort == "none" {
+                let err = #"{"error":{"message":"Invalid reasoning_effort: none. Valid values are: high, low, medium"}}"#
+                let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
+                return (response, Data(err.utf8))
+            }
+            let sse = """
+            data: {"choices":[{"delta":{"content":"你好"},"finish_reason":"stop"}]}
+
+            data: [DONE]
+
+            """
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!
+            return (response, Data(sse.utf8))
+        }
+
+        let config = AITranslationConfig(
+            endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            model: "gemini-3-flash",
+            thinkingMode: .minimize
+        )
+        let first = try await AITranslationService.translate(
+            text: "Hello",
+            source: "en",
+            target: "zh-Hans",
+            config: config,
+            apiKey: "sk-test",
+            session: session
+        )
+        XCTAssertEqual(first, "你好")
+        XCTAssertEqual(seenEfforts.withLock { $0 }, ["none", "low"])
+
+        // Second request should reuse cached `.reasoningEffortLow` with zero fallback roundtrips.
+        let second = try await AITranslationService.translate(
+            text: "Hello",
+            source: "en",
+            target: "zh-Hans",
+            config: config,
+            apiKey: "sk-test",
+            session: session
+        )
+        XCTAssertEqual(second, "你好")
+        XCTAssertEqual(seenEfforts.withLock { $0 }, ["none", "low", "low"])
+    }
+
+    func testMinimizeModeSkipsDirectlyToOmitForNonReasoningModel() async throws {
+        let seenEfforts = OSAllocatedUnfairLock(initialState: [String?]())
+        let session = makeMockSession { request in
+            let effort = Self.requestBodyJSON(request)?["reasoning_effort"] as? String
+            seenEfforts.withLock { $0.append(effort) }
+            if effort != nil {
+                let err = #"{"error":{"message":"Invalid 'reasoning_effort' for non-reasoning model: gpt-4o-mini"}}"#
+                let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
+                return (response, Data(err.utf8))
+            }
+            let payload = #"{"choices":[{"message":{"content":"你好"},"finish_reason":"stop"}]}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(payload.utf8))
+        }
+
+        let config = AITranslationConfig(
+            endpoint: "https://api.openai.com/v1",
+            model: "gpt-4o-mini",
+            thinkingMode: .minimize
+        )
+        let result = try await AITranslationService.testConnection(
+            config: config,
+            apiKey: "sk-test",
+            session: session
+        )
+        XCTAssertEqual(result.thinkingOutcome, .unsupportedFallback)
+        XCTAssertEqual(seenEfforts.withLock { $0 }, ["none", nil])
+    }
+
+    func testMinimizeModeDoesNotRetryUnrelatedErrors() async {
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        let session = makeMockSession { request in
+            attempts.withLock { $0 += 1 }
+            let err = #"{"error":{"code":"context_length_exceeded","message":"Input is too long"}}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
+            return (response, Data(err.utf8))
+        }
+
+        let config = AITranslationConfig(
+            endpoint: "https://api.openai.com/v1",
+            model: "gpt-5.4",
+            thinkingMode: .minimize
+        )
+        do {
+            _ = try await AITranslationService.translate(
+                text: "Hello",
+                source: "en",
+                target: "zh-Hans",
+                config: config,
+                apiKey: "sk-test",
+                session: session
+            )
+            XCTFail("Expected inputTooLong error")
+        } catch let error as AITranslationError {
+            XCTAssertEqual(error, .inputTooLong)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertEqual(attempts.withLock { $0 }, 1)
+    }
+
+    func testMinimizeModeUsesProviderSpecificStrategiesWithFallback() async throws {
+        let seenBodies = OSAllocatedUnfairLock(initialState: [[String]]())
+        let session = makeMockSession { request in
+            let body = Self.requestBodyJSON(request) ?? [:]
+            var markers: [String] = []
+            if let enable = body["enable_thinking"] as? Bool {
+                markers.append("enable_thinking:\(enable)")
+            }
+            if let effort = body["reasoning_effort"] as? String {
+                markers.append("reasoning_effort:\(effort)")
+            }
+            seenBodies.withLock { $0.append(markers) }
+
+            if body["enable_thinking"] != nil {
+                let err = #"{"error":{"code":"invalid_parameter_error","message":"enable_thinking=false is not supported"}}"#
+                let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
+                return (response, Data(err.utf8))
+            }
+            if (body["reasoning_effort"] as? String) == "none" {
+                let err = #"{"error":{"message":"Invalid value 'none' for reasoning_effort"}}"#
+                let response = HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
+                return (response, Data(err.utf8))
+            }
+            let payload = #"{"choices":[{"message":{"content":"你好"},"finish_reason":"stop"}]}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(payload.utf8))
+        }
+
+        let config = AITranslationConfig(
+            endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+            model: "glm-5.4",
+            thinkingMode: .minimize
+        )
+        let result = try await AITranslationService.testConnection(
+            config: config,
+            apiKey: "sk-test",
+            session: session
+        )
+        XCTAssertEqual(result.thinkingOutcome, .minimized)
+        XCTAssertEqual(seenBodies.withLock { $0 }, [
+            ["enable_thinking:false"],
+            ["reasoning_effort:none"],
+            ["reasoning_effort:low"]
+        ])
+    }
+
+    func testConnectionTestReportsStillThinkingWhenReasoningObserved() async throws {
+        let payload = """
+        {
+          "choices": [
+            {
+              "message": {
+                "content": "你好",
+                "reasoning_content": "Translate Hello to Chinese."
+              },
+              "finish_reason": "stop"
+            }
+          ]
+        }
+        """
+        let session = makeMockSession { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(payload.utf8))
+        }
+
+        let result = try await AITranslationService.testConnection(
+            config: AITranslationConfig(
+                endpoint: "https://api.example.com/v1",
+                model: "custom-reasoner",
+                thinkingMode: .minimize
+            ),
+            apiKey: "sk-test",
+            session: session
+        )
+        XCTAssertEqual(result.thinkingOutcome, .stillThinking)
+    }
+
+    func testStreamingReasoningContentAndThoughtTagTriggerOnThinking() async throws {
+        let sse = """
+        data: {"choices":[{"delta":{"reasoning_content":"step 1","reasoning":{"summary":"ignored"}}}]}
+
+        data: {"choices":[{"delta":{"content":"<thought>inner</thought>你好"},"finish_reason":"stop"}]}
+
+        data: [DONE]
+
+        """
+        let session = makeMockSession { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!
+            return (response, Data(sse.utf8))
+        }
+
+        let thinkingEvents = OSAllocatedUnfairLock(initialState: 0)
+        let partials = OSAllocatedUnfairLock(initialState: [String]())
+        let result = try await AITranslationService.translate(
+            text: "Hello",
+            source: "en",
+            target: "zh-Hans",
+            config: AITranslationConfig(endpoint: "https://api.example.com/v1", model: "reasoner"),
+            apiKey: "sk-test",
+            session: session,
+            onThinking: { thinkingEvents.withLock { $0 += 1 } },
+            onPartial: { partial in partials.withLock { $0.append(partial) } }
+        )
+        XCTAssertEqual(result, "你好")
+        XCTAssertEqual(thinkingEvents.withLock { $0 }, 1)
+        XCTAssertEqual(partials.withLock { $0 }, ["你好"])
     }
 
     // MARK: - Helpers
+
+    private static func requestBodyJSON(_ request: URLRequest) -> [String: Any]? {
+        let data: Data
+        if let body = request.httpBody {
+            data = body
+        } else if let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var collected = Data()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                collected.append(buffer, count: count)
+            }
+            data = collected
+        } else {
+            return nil
+        }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
 
     private func makeMockSession(handler: @escaping @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)) -> URLSession {
         MockURLProtocol.setHandler(handler)
