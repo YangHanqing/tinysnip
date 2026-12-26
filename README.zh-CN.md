@@ -16,13 +16,14 @@ TinySnip 是一款轻量的 macOS 菜单栏截图工具。框选区域或选中�
 
 ![TinySnip 的识别原文和示意译文](docs/img/ocr.zh-CN.png)
 
-## 0.2.0 开发版
+## TinySnip 0.2.1
 
+- 在 AI 翻译设置中选择「思考模式 → 尽量关闭」，可让模型减少思考。如果服务不支持这些参数，TinySnip 会自动按默认设置重试。
 - 在「设置 → 通用 → 界面语言」选择语言后，退出并重新打开 TinySnip。支持跟随系统、简体中文、繁體中文、英语、日语、韩语、德语、法语和西班牙语；不会改动 OCR 或翻译语种。
 - AI 翻译结果会显示本次请求使用的模型及耗时。
 - 设置、识别和翻译结果等 TinySnip 普通窗口可以截图，截图浮层和短时提示不会被截进去。
 
-目前已发布的版本仍可在 [Releases](https://github.com/YangHanqing/tinysnip/releases/latest) 下载。
+最新版本可在 [Releases](https://github.com/YangHanqing/tinysnip/releases/latest) 下载。
 
 ## 下载与安装
 
